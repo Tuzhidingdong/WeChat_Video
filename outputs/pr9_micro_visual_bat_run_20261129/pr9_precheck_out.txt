@@ -1,0 +1,13 @@
+TIME_LOCAL=2026-11-29T22:05:02+08:00
+HEAD=489e38febd4ff8aae7c53dbbac4d2050574a34e3
+STATUS=M config/channels_upload.json
+UPLOADER 20220 ALIVE
+  CDP=Edg/158.0.4370.45
+FLOW 22452 ALIVE
+  CDP=Edg/158.0.4370.45
+PROXY 14072 ALIVE
+IDENTITY verified=False reason=home_identity_not_confirmed name=成核生长
+FLOW_CONFIG {"model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16", "resolution": "720p", "output_count": 1, "headless": false, "minimize_window": true}
+UPSTREAM=E:\Agent\WeChat\data\daily_runs
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+STATE_FILE_EXISTS=False
