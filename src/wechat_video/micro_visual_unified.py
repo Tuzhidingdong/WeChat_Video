@@ -74,15 +74,18 @@ def _read_ledger(root: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
 
 
 def _job_dirs(root: Path) -> dict[str, Path]:
-    """Return production job directories whose plan identity matches the directory.
+    """Return job candidates, excluding only positively identified report folders.
 
-    Acceptance/report folders sometimes contain copied plan files. A marker alone
-    is insufficient: the embedded job_id must identify this exact directory.
-    Malformed or identity-less markers remain candidates so classification fails
-    closed rather than silently treating damaged production state as absent.
+    A copied plan by itself is not enough to declare a folder harmless. Only a
+    folder with multiple explicit acceptance-report markers is excluded; any
+    other malformed or identity-mismatched folder remains a candidate and will
+    block classification rather than silently disappear.
     """
     outputs = root / "outputs"
     found: dict[str, Path] = {}
+    report_markers = {
+        "EXECUTION_REPORT.md", "ARTIFACT_SHA256.txt", "CODE_CHANGE_SUMMARY.md",
+    }
     if not outputs.is_dir():
         return found
     for path in sorted(outputs.iterdir()):
@@ -97,8 +100,10 @@ def _job_dirs(root: Path) -> dict[str, Path]:
         if isinstance(plan, dict):
             plan_job_id = str(plan.get("job_id") or "").strip()
             if plan_job_id and plan_job_id != path.name:
-                # This is a copied artifact for another job, not this directory.
-                continue
+                present_markers = sum((path / name).is_file() for name in report_markers)
+                if present_markers >= 2:
+                    # Positively identified diagnostic output containing a copied plan.
+                    continue
         found[path.name] = path
     return found
 
@@ -108,7 +113,11 @@ def _has_verified_draft(record: dict[str, Any] | None) -> bool:
     if not isinstance(record, dict):
         return False
     draft = record.get("verified_draft")
-    return isinstance(draft, dict) and bool(str(draft.get("title") or "").strip())
+    return (
+        isinstance(draft, dict)
+        and bool(str(draft.get("title") or "").strip())
+        and bool(str(draft.get("row_text") or "").strip())
+    )
 
 
 def classify_jobs(root: Path) -> Decision:
