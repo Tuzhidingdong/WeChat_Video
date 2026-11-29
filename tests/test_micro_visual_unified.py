@@ -158,6 +158,73 @@ def test_completed_job_is_not_uploaded_again(tmp_path: Path, monkeypatch: pytest
     assert "resume" not in calls
 
 
+def test_legacy_completed_job_is_terminal_without_current_schema_artifacts(
+        tmp_path: Path) -> None:
+    d = _job(tmp_path, "legacy-done", state="DRAFT_SAVED",
+             flow_submitted=True, event=False, verified=True)
+    # This historical success predates the binding/source-evidence requirements.
+    (d / "visual_theme_binding.json").unlink()
+    (d / "source_evidence.json").unlink()
+    # Old event schema has a matching Prompt SHA but no job_id/run_id.
+    (d / "flow_generation_event.json").write_text(json.dumps({
+        "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
+        "flow_submission_timestamp": "2026-11-28T22:00:00",
+        "flow_generation_status": "SUBMITTED",
+    }), encoding="utf-8")
+
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    assert "legacy-done" in decision.evidence["completed_jobs"]
+
+
+def test_legacy_pre_job_ledger_states_do_not_block_new_run(tmp_path: Path) -> None:
+    ledger = tmp_path / unified.LEDGER_PATH
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    records = [
+        {"job_id": "ARTICLE_SUMMARY_ACCEPTANCE",
+         "draft_state": "STOPPED_AFTER_ARTICLE_SUMMARY",
+         "article_summary_sha256": "a" * 64},
+        {"job_id": "UPSTREAM_ACQUISITION",
+         "draft_state": "BLOCKED_UPSTREAM_ACQUISITION"},
+    ]
+    ledger.write_text(
+        "".join(json.dumps(record) + "\\n" for record in records),
+        encoding="utf-8",
+    )
+
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+
+
+def test_report_folder_with_copied_plan_is_not_a_job(tmp_path: Path) -> None:
+    outputs = tmp_path / "outputs"
+    for folder, copied_job in (
+        ("pre_flow_cleanup_retest_20261128", "20261128_real_completed_job"),
+        ("pre_flow_no_evidence_gate_20261128", "20261128_real_preflow_job"),
+    ):
+        d = outputs / folder
+        d.mkdir(parents=True)
+        (d / "micro_visual_plan.json").write_text(
+            json.dumps({"job_id": copied_job}), encoding="utf-8")
+        (d / "EXECUTION_REPORT.md").write_text("diagnostic report", encoding="utf-8")
+
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+
+
+def test_matching_plan_directory_without_ledger_still_blocks(tmp_path: Path) -> None:
+    d = tmp_path / "outputs" / "orphan-production-job"
+    d.mkdir(parents=True)
+    (d / "micro_visual_plan.json").write_text(
+        json.dumps({"job_id": "orphan-production-job"}), encoding="utf-8")
+    (d / "flow_prompt.txt").write_text(PROMPT, encoding="utf-8")
+    (d / "visual_theme_binding.json").write_text(
+        json.dumps({"run_id": "mv-orphan"}), encoding="utf-8")
+    (d / "source_evidence.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(unified.UnifiedDecisionError, match="no ledger state"):
+        unified.classify_jobs(tmp_path)
+
+
 def test_corrupt_job_stops_instead_of_new_run(tmp_path: Path) -> None:
     d = _job(tmp_path, "broken", artifacts=False)
     with pytest.raises(unified.UnifiedDecisionError, match="no job directory"):
