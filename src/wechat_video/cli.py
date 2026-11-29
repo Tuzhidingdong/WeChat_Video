@@ -36,7 +36,7 @@ from .micro_visual_pipeline import (
     DRAFT_SAVED, STOPPED_BEFORE_FLOW_SUBMIT, run_literature_micro_visual,
 )
 from .micro_visual_status import classify_micro_visual_result
-from .micro_visual_unified import run_unified
+from .micro_visual_unified import initialize_history_policy, run_unified
 from .model_setup import download_chinese_model, download_model
 from .pipeline import run_slice_a
 from .preflight import run_preflight
@@ -298,6 +298,12 @@ def build_parser() -> argparse.ArgumentParser:
     unified.add_argument("--project-root", type=Path, default=root)
     unified.add_argument("--state-file", type=Path, default=None)
 
+    history_reset = sub.add_parser(
+        "initialize-micro-visual-history-policy",
+        help="Freeze all currently known Micro Visual jobs as ignored history without deleting them.",
+    )
+    history_reset.add_argument("--project-root", type=Path, default=root)
+
     return parser
 
 
@@ -410,6 +416,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result.get("overall_state") in {"DRAFTS_SAVED", "COMPLETED_WITH_SKIPS"} else 2
+        if args.command == "initialize-micro-visual-history-policy":
+            policy = initialize_history_policy(args.project_root.resolve())
+            print(json.dumps(policy, ensure_ascii=False, indent=2))
+            return 0
         if args.command == "run-micro-visual-unified":
             project_root = args.project_root.resolve()
             state_path = Path(args.state_file).resolve() if args.state_file is not None else None
@@ -470,6 +480,18 @@ def main(argv: list[str] | None = None) -> int:
                         f" 历史任务隔离：{len(quarantined_jobs)} 个证据不完整或状态不确定的旧 Job "
                         "已单独隔离，不会自动续作、再次 Generate 或重复上传；详情见状态记录。"
                     )
+                ignored_history = result.get("unified_ignored_history_job_ids") or []
+                if ignored_history:
+                    message += (
+                        f" 历史基线：{len(ignored_history)} 个初始化前 Job 已停止参与自动选择；"
+                        "原始文件保留，不删除、不续作。"
+                    )
+                superseded_history = result.get("unified_superseded_job_ids") or []
+                if superseded_history:
+                    message += (
+                        f" 最近任务优先：选择最新 Job，{len(superseded_history)} 个更早的未完成 Job "
+                        "不再自动续作；原始文件保留。"
+                    )
             if state_path is not None:
                 try:
                     cu._write_json_atomic(state_path, {
@@ -479,6 +501,8 @@ def main(argv: list[str] | None = None) -> int:
                         "unified_reason": (result or {}).get("unified_reason"),
                         "unified_job_id": (result or {}).get("unified_job_id"),
                         "unified_quarantined_jobs": (result or {}).get("unified_quarantined_jobs") or [],
+                        "unified_ignored_history_job_ids": (result or {}).get("unified_ignored_history_job_ids") or [],
+                        "unified_superseded_job_ids": (result or {}).get("unified_superseded_job_ids") or [],
                         "verified_draft": (result or {}).get("verified_draft"),
                         "draft_title": (result or {}).get("draft_title"),
                         "browser_cleanup": getattr(lifecycle, "results", []),
