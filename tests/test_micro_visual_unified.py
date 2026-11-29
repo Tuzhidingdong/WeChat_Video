@@ -212,6 +212,36 @@ def test_report_folder_with_copied_plan_is_not_a_job(tmp_path: Path) -> None:
     assert decision.action == "new"
 
 
+def test_copied_report_folder_cannot_satisfy_real_job_ledger(tmp_path: Path) -> None:
+    outputs = tmp_path / "outputs"
+    report = outputs / "pre_flow_no_evidence_gate_20261128"
+    report.mkdir(parents=True)
+    (report / "micro_visual_plan.json").write_text(
+        json.dumps({"job_id": "20261128_real_preflow_job"}), encoding="utf-8")
+    ledger = tmp_path / unified.LEDGER_PATH
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(json.dumps({
+        "job_id": "20261128_real_preflow_job",
+        "draft_state": "STOPPED_BEFORE_FLOW_SUBMIT",
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(unified.UnifiedDecisionError, match="ledger record has no job directory"):
+        unified.classify_jobs(tmp_path)
+
+
+def test_pre_job_state_with_flow_submitted_true_still_blocks(tmp_path: Path) -> None:
+    ledger = tmp_path / unified.LEDGER_PATH
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text(json.dumps({
+        "job_id": "ARTICLE_SUMMARY_ACCEPTANCE",
+        "draft_state": "STOPPED_AFTER_ARTICLE_SUMMARY",
+        "flow_submitted": True,
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(unified.UnifiedDecisionError, match="pre-job state conflicts"):
+        unified.classify_jobs(tmp_path)
+
+
 def test_matching_plan_directory_without_ledger_still_blocks(tmp_path: Path) -> None:
     d = tmp_path / "outputs" / "orphan-production-job"
     d.mkdir(parents=True)
