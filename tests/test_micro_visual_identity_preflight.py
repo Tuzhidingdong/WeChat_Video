@@ -177,7 +177,7 @@ def test_home_identity_is_rejected_outside_exact_official_https_origin(
     )
     assert result["verified"] is False
     assert result["reason"] == "home_identity_not_confirmed"
-    assert page.goto_calls == [HOME]
+    assert page.goto_calls == [home_url]
 
 
 def test_home_redirect_to_login_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

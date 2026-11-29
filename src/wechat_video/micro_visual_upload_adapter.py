@@ -443,8 +443,8 @@ def build_micro_visual_metadata(
     job_id: str,
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    # V3.0.2: the ONLY draft title source is the selected summary sentence.
-    # No channels_title/article_title fallback and no text rewriting.
+    # Use the already-resolved title from the frozen summary sentence/title
+    # fields. This adapter validates the contract; it never rewrites the text.
     draft = evidence.get("draft_title")
     if draft is None:
         draft = evidence.get("selected_sentence")
@@ -554,32 +554,36 @@ def upload_micro_visual_run(
     except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
         uploader_override = None
     lifecycle = None
-    if restart_browser:
-        lifecycle = restart_upload_browser(root, config, uploader_override)
+    try:
+        if restart_browser:
+            lifecycle = restart_upload_browser(root, config, uploader_override)
 
-    # Preflight may have used an older uploader browser session. Reconfirm both
-    # account name and account_id after the lifecycle operation, before binding
-    # the create page or selecting media.
-    post_restart_identity = verify_uploader_identity(
-        root, config_override=uploader_override
-    )
-    if not post_restart_identity.get("verified"):
-        identity_error = MicroVisualUploadError(
-            BLOCKED_DRAFT_UPLOAD_ADAPTER,
-            "Channels account identity was not reconfirmed after browser restart: "
-            + str(post_restart_identity.get("reason") or "unknown reason"),
+        # Preflight may have used an older uploader browser session. Reconfirm
+        # both account name and account_id after the lifecycle operation.
+        post_restart_identity = verify_uploader_identity(
+            root, config_override=uploader_override
         )
-        _persist_upload_failure(job, job_path, identity_error)
-        raise identity_error
+        if not post_restart_identity.get("verified"):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                "Channels account identity was not reconfirmed after browser restart: "
+                + str(post_restart_identity.get("reason") or "unknown reason"),
+            )
 
-    websocket_url = (lifecycle or {}).get("websocket")
-    if not websocket_url:
-        session, websocket_url = cu.ensure_edge_session(
-            root,
-            open_url=str(config["create_url"]),
-            config_override=uploader_override,
-        )
-    playwright, browser, context = cu._connect_playwright(websocket_url)
+        websocket_url = (lifecycle or {}).get("websocket")
+        if not websocket_url:
+            _session, websocket_url = cu.ensure_edge_session(
+                root,
+                open_url=str(config["create_url"]),
+                config_override=uploader_override,
+            )
+        playwright, browser, context = cu._connect_playwright(websocket_url)
+    except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
+        _persist_upload_failure(job, job_path, exc)
+        if isinstance(exc, MicroVisualUploadError):
+            raise
+        raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+
     try:
         lifecycle_restarted = bool((lifecycle or {}).get("closed_pids"))
         binding = _bind_upload_page(

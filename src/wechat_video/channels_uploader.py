@@ -3583,10 +3583,11 @@ def _resolve_upload_job_identity(
 
     The first attempt keeps the historical job ID equal to the output directory.
     A later attempt may reuse the same QA-passed media only when every earlier
-    attempt for that source run is explicitly FAILED_BEFORE_SAVE and proves that
-    set_input_files was never entered and the save control was never clicked.
-    Any UPLOADING/SAVE_REQUESTED/UPLOAD_UNKNOWN or other non-retryable state
-    blocks the whole source run.
+    attempt is explicitly FAILED_BEFORE_SAVE and proves the Save control was
+    never attempted. Legacy uploads must also prove set_input_files was never
+    entered; Micro Visual may retry after media transfer only when it persisted
+    a pre-upload snapshot and its explicit pre-save failure marker. Any
+    UPLOADING/SAVE_REQUESTED/UPLOAD_UNKNOWN state blocks the source run.
     """
     original_path = _job_path(project_root, config, source_run_id)
     if not original_path.exists():
