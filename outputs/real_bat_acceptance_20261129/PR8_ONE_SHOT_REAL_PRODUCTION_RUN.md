@@ -4,11 +4,13 @@
 目标 PR HEAD / 实际 HEAD：`199bfb0cddf522266d46656edb23a95ee53a1bcf`（一致）
 真实运行根：`C:\Users\Administrator\AppData\Local\Temp\opencode\micro-visual-phase1`
 
-## 最终结论：BLOCKED
+## 最终结论：FAILED
 
-**唯一一次生产入口调用已执行，结果在 uploader 账号身份预检处安全停止**：state=`BLOCKED_UPLOADER_IDENTITY`，CLI exit 2。
-- **未点击 Flow Generate，未消耗任何 Flow credits，未生成新视频，未下载视频，未保存草稿，未发布。**
-- 报告按规则省略 account_id、Cookie、Token、Session、浏览器个人数据与完整文章正文；身份字段仅保留状态/原因/页面 URL。
+用户扫码登录后授权继续，共发生 **两次** 生产入口调用：
+1. 第一次：`BLOCKED_UPLOADER_IDENTITY`（账号身份预检未通过，安全停止，未 Generate）；
+2. 第二次（扫码登录后续作）：`FAILED`——`BrowserType.connect_over_cdp: Timeout 15000ms exceeded`，连接的是**失效的 Flow CDP 会话** `ws://127.0.0.1:9621/...`，发生在 Flow 提交前。
+
+两次均**未点击 Flow Generate、未消耗任何 Flow credits、未生成新视频、未下载视频、未保存草稿、未发布**。报告按规则省略 account_id、Cookie、Token、Session、浏览器个人数据与完整文章正文。
 
 ---
 
@@ -134,8 +136,28 @@ outputs 全文件清单 SHA 由 `74d1d9a0…75739` 变为 `a12144026a9dcfa7cac34
 - 修改账号 / Profile / Session / 付款 / Flow 参数 / 发布设置：**否**
 - 修改 PR 源码 / 测试 / 配置 / 热修后继续：**否**
 - 覆盖原始工作区 37 项修改：**否**
-- 伪报成功：**否**（如实报告 BLOCKED）
+- 伪报成功：**否**（如上如实报告两次调用的真实结果）
 
-本任务仅调用一次生产入口；未运行 BAT；完成后立即停止，未经下一次明确授权不再运行第二次生产任务。
+---
 
-报告正文（不含本行）SHA-256: `f9847ab1b51f61ecfb86a8336a0c3cb32ca17817fe27ff19728551bb01f04daa`
+## 9. 扫码登录后继续（第二次生产入口调用）
+
+用户明确要求「打开浏览器，我扫码登录后继续」。操作与结果：
+
+1. 用 PR HEAD 代码调用 `channels-session --project-root E:\Agent\WeChat\Video`，在专用 Edge profile `E:\Agent\WeChat\Video\runtime\edge-profile` 打开 `https://channels.weixin.qq.com/login.html`；返回 `account_verified=false`，等待用户扫码。
+2. 用户确认「已登录」后，只读复核 session：`edge_pid=20220`、CDP `127.0.0.1:8523`、`_listener_pid=20220`、`_cdp_version` 可用、profile 指纹/命令行校验均通过。`channels-inspect` 因期望 headless 会话而报「recorded CDP session is invalid」（工具语义不匹配，非登录失败），未据此判定身份。
+3. 用户授权继续，执行**第二次** `run-micro-visual-unified`（同一真实运行根、同一 state 文件、同一 detached worktree 与 PYTHONPATH）。结果：
+   - `unified_mode=resume`，`unified_job_id=20261129_100000884_0_micro_visual_prompt_review`（第一次运行创建的 Job 满足显式 `flow_submitted=false` 的安全续作条件）；
+   - `state=FAILED`，`exit_code=2`，`success=false`，`draft_title=null`，`verified_draft=null`；
+   - 准确错误：`BrowserType.connect_over_cdp: Timeout 15000ms exceeded`（`<ws connecting> ws://127.0.0.1:9621/devtools/browser/dc4e0940-0eb1-4414-9948-7a41852ed87b` → `<ws connected>` 后超时），属于**失效的 Flow CDP 会话**，发生在 Flow 提交前；未点击 Generate。
+   - `state.run_id=mv-20261129171455-a2f4164e`。
+4. 浏览器清理：flow 浏览器 PID 24452（本 Job 拥有）已 terminate；uploader 浏览器 PID 20220 为 reused/unchanged（扫码登录会话保留）。
+5. ledger 再次**仅追加 1 行**：`job_id=20261129_100000884_0_micro_visual_prompt_review`、`created_at=2026-11-29T17:15:25`、`draft_state=FAILED`、`flow_submitted=false`、上述 CDP 错误；ledger SHA 变为 `bba97aea0adbf0fcda37dc0f874da666e7df2334e4505d6343d4e26c5666d9b8`，size 28,295 B。
+6. dedup SHA `6c5c8d7136c470c1ddc7d65a48fb91e8de61dc00a239b7dca3400f807f5b129b`（未变）；policy SHA `dd0ef573b33079305ec98d35ec10b1231c95fc6e82c6fa5820f89fb58e7c2d94`（未变）。
+7. 新 Job 目录新增 `draft_title_effective.txt`（SHA `5b94980cf5bbb370974b6bda06cf42d53c4899406047d314e50179858538d90d`）与 `uploader_identity.json`（SHA `e001930cb59cbe347e747d4b7a10638b36373594ae2933db017a18c8f335164b`，内容未读取、未发布，避免 account_id 泄露）。
+8. 全库 `flow_submission_pending.json` count=0；`flow_generation_event.json` 仍仅 2 个旧 event；无本轮新下载目录；无草稿、无发布。
+9. 原始工作区前后仍为 `cb60536…` / 37 项；隔离 worktree status=0。
+
+**当前状态：未成功生成视频，未保存草稿。若要再次尝试，需要另行明确授权，并先解决 Flow 浏览器会话失效（另一个 profile/session），不得在本报告下自动第三次调用。**
+
+报告正文（不含本行）SHA-256: `3623748441076fbe54fc66ec3c55c7af1177016ec2ccbf421feaedae9dbc0eb1`
