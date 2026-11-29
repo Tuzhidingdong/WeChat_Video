@@ -464,13 +464,21 @@ def main(argv: list[str] | None = None) -> int:
                     + (f"job={result.get('unified_job_id')} " if result.get("unified_job_id") else "")
                     + message
                 )
+                quarantined_jobs = result.get("unified_quarantined_jobs") or []
+                if quarantined_jobs:
+                    message += (
+                        f" 历史任务隔离：{len(quarantined_jobs)} 个证据不完整或状态不确定的旧 Job "
+                        "已单独隔离，不会自动续作、再次 Generate 或重复上传；详情见状态记录。"
+                    )
             if state_path is not None:
                 try:
                     cu._write_json_atomic(state_path, {
                         "run_id": run_id, "state": status["state"], "success": status["success"],
                         "message": message, "exit_code": status["exit_code"],
                         "unified_mode": (result or {}).get("unified_mode"),
+                        "unified_reason": (result or {}).get("unified_reason"),
                         "unified_job_id": (result or {}).get("unified_job_id"),
+                        "unified_quarantined_jobs": (result or {}).get("unified_quarantined_jobs") or [],
                         "verified_draft": (result or {}).get("verified_draft"),
                         "draft_title": (result or {}).get("draft_title"),
                         "browser_cleanup": getattr(lifecycle, "results", []),
