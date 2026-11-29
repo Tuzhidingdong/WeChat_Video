@@ -686,7 +686,70 @@ def test_ensure_edge_session_override_replaces_profile_session_and_url(
 
 
 # --------------------------------------------------------------------------- #
-# 6. Regression: existing uploader rules are unchanged
+# 6. Regression: adapter readiness trusts real browser state
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"className": "weui-desktop-btn weui-desktop-btn_disabled", "cursor": "pointer"},
+        {"className": "weui-desktop-btn", "cursor": "not-allowed"},
+        {
+            "className": "weui-desktop-btn_disabled",
+            "cursor": "not-allowed",
+            "pointerEvents": "auto",
+        },
+    ],
+)
+def test_adapter_readiness_treats_css_only_disabled_signals_as_advisory(
+    monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]
+) -> None:
+    target = {
+        "enabled": True,
+        "state": {
+            "disabled": None,
+            "ariaDisabled": None,
+            "pointerEvents": "auto",
+            **state,
+        },
+    }
+    monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+
+    adapter._assert_save_button_ready(object(), {}, TITLE)
+
+
+@pytest.mark.parametrize(
+    "enabled,state,expected_reason",
+    [
+        (False, {}, "not enabled"),
+        (True, {"disabled": ""}, "disabled attribute"),
+        (True, {"ariaDisabled": "true"}, "aria-disabled=true"),
+        (True, {"pointerEvents": "none"}, "pointer-events:none"),
+    ],
+)
+def test_adapter_readiness_still_blocks_real_disabled_states(
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+    state: dict[str, Any],
+    expected_reason: str,
+) -> None:
+    target = {
+        "enabled": enabled,
+        "state": {
+            "disabled": None,
+            "ariaDisabled": None,
+            "pointerEvents": "auto",
+            **state,
+        },
+    }
+    monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+
+    with pytest.raises(MicroVisualUploadError, match=expected_reason):
+        adapter._assert_save_button_ready(object(), {}, TITLE)
+
+
+# --------------------------------------------------------------------------- #
+# 7. Regression: existing uploader rules are unchanged
 # --------------------------------------------------------------------------- #
 
 def test_existing_upload_validation_still_rejects_raw_flow_run_without_qa_report(

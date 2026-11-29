@@ -317,7 +317,7 @@ def _wait_for_form_ready(page: Any, selectors: dict[str, Any], *, timeout_second
 
 
 def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
-    """Use a fresh, page-scoped locator and preserve the real disabled checks."""
+    """Use a fresh page-scoped locator; cosmetic disabled styles are advisory."""
     button = cu._draft_save_button_with_info(page, selectors)
     if button is None:
         raise MicroVisualUploadError(
@@ -331,12 +331,10 @@ def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) 
         reasons.append("disabled attribute")
     if str(state.get("ariaDisabled") or "").lower() == "true":
         reasons.append("aria-disabled=true")
-    if "disabled" in str(state.get("className") or "").lower():
-        reasons.append("disabled class")
+    # CSS class/cursor styles are advisory only. They can look disabled while
+    # the underlying button is enabled; trust actual browser state instead.
     if str(state.get("pointerEvents") or "") == "none":
         reasons.append("pointer-events:none")
-    if str(state.get("cursor") or "") == "not-allowed":
-        reasons.append("cursor:not-allowed")
     if reasons:
         raise MicroVisualUploadError(
             BLOCKED_DRAFT_UPLOAD_ADAPTER,
