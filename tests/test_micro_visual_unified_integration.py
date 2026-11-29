@@ -53,9 +53,11 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
         (d / "final.mp4").write_bytes(b"x" * 200_000)
     ledger = root / unified.LEDGER_PATH
     ledger.parent.mkdir(parents=True, exist_ok=True)
-    record: dict[str, Any] = {"job_id": job, "draft_state": state}
-    if submitted:
-        record["flow_submitted"] = True
+    record: dict[str, Any] = {
+        "job_id": job,
+        "draft_state": state,
+        "flow_submitted": submitted,
+    }
     if state == "DRAFT_SAVED":
         record["verified_draft"] = {"title": TITLE, "row_text": TITLE + " 2026-11-28"}
     with ledger.open("a", encoding="utf-8") as handle:
