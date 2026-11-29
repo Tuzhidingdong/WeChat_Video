@@ -18,6 +18,7 @@ from .micro_visual_browser import (
     FlowBrowserController, ensure_flow_session, load_flow_config, submit_flow_generation,
 )
 from .micro_visual_download import DownloadCapture, prepare_job_download_dir
+from .micro_visual_flow_guard import guard_before_submit, load_event, load_pending, submission_state
 from .micro_visual_flow_identity import FlowGenerationCapture
 from .micro_visual_flow_result import (
     classify_states, download_generation_result, locate_generation_result,
@@ -171,6 +172,15 @@ def continue_micro_visual_run(
         raise ContinuationError("Channels identity preflight failed; no Flow submission")
     cu._write_json_atomic(run_dir / "uploader_identity.json", identity)
 
+    guard_state = submission_state(
+        run_dir, job_id=job_id, run_id=str(binding["run_id"]), prompt=prompt
+    )
+    if guard_state == "pending":
+        raise ContinuationError(
+            "FLOW_SUBMISSION_PENDING: Generate may have been accepted; verify manually, "
+            "never submit again"
+        )
+
     evidence = {
         "article_id": binding["article_id"],
         "source_article_sha256": binding["source_article_sha256"],
@@ -232,6 +242,9 @@ def continue_micro_visual_run(
             with browser(websocket, config) as controller:
                 flow_capture = flow_capture_cls(controller.page, run_dir, config, prompt)
                 flow_capture.install()
+                guard_before_submit(
+                    run_dir, job_id=job_id, run_id=str(binding["run_id"]), prompt=prompt
+                )
                 submission = submit(controller.page, config, prompt)
                 submitted_at = datetime.now().isoformat(timespec="seconds")
                 flow_identity = flow_capture.capture("SUBMITTED", submitted_at=submitted_at)

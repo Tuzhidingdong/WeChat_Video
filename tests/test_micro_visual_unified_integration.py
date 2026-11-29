@@ -32,7 +32,7 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
         "一个超过十六字的摘要句子不适合作为草稿标题使用\n", encoding="utf-8")
     (d / "flow_prompt.txt").write_text(PROMPT, encoding="utf-8")
     (d / "visual_theme_binding.json").write_text(json.dumps({
-        "run_id": "mv-frozen", "article_id": "100000884_0",
+        "job_id": job, "run_id": "mv-frozen", "article_id": "100000884_0",
         "source_article_sha256": "a" * 64, "source_run_id": "src-run",
         "flow_prompt_sha256": sha, "summary_run_dir": str(summary_dir),
     }, ensure_ascii=False), encoding="utf-8")
@@ -43,6 +43,7 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
     }, ensure_ascii=False), encoding="utf-8")
     if event:
         (d / "flow_generation_event.json").write_text(json.dumps({
+            "job_id": job, "run_id": "mv-frozen",
             "flow_prompt_sha256": event_sha or sha,
             "flow_submission_timestamp": "2026-11-28T22:00:00",
             "flow_model": "Omni Flash 1.2", "flow_duration": 15,
@@ -62,7 +63,8 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
     return d
 
 
-def _deps(tmp: Path, calls: dict[str, Any]) -> dict[str, Any]:
+def _deps(tmp: Path, calls: dict[str, Any], *, submit_once: bool = False,
+          identity_verified: bool = True) -> dict[str, Any]:
     class Browser:
         def __init__(self, *_a: Any, **_k: Any) -> None:
             self.page = None
@@ -95,8 +97,10 @@ def _deps(tmp: Path, calls: dict[str, Any]) -> dict[str, Any]:
             return {"flow_generation_status": status, "flow_project_id": "p"}
 
     def submit(*_a: Any, **_k: Any) -> dict[str, Any]:
-        calls["submit"] = True
-        pytest.fail("Generate must not be submitted twice")
+        calls["submit"] = calls.get("submit", 0) + 1
+        if not submit_once:
+            pytest.fail("Generate must not be submitted twice")
+        return {"flow_job_id": "flow-1", "flow_credit_usage": {"delta": 60}}
 
     def locate(*_a: Any, **_k: Any) -> dict[str, Any]:
         calls["locate"] = True
@@ -116,7 +120,8 @@ def _deps(tmp: Path, calls: dict[str, Any]) -> dict[str, Any]:
         }
 
     return {
-        "verify_identity": lambda *_a, **_k: {"verified": True, "account_name": "成核生长"},
+        "verify_identity": lambda *_a, **_k: {
+            "verified": identity_verified, "account_name": "成核生长"},
         "ensure_session": lambda *_a, **_k: ({}, "ws://test"),
         "browser": lambda *_a, **_k: Browser(),
         "submit": submit,
@@ -165,7 +170,7 @@ def test_submitted_without_event_stops(tmp_path: Path, monkeypatch: pytest.Monke
     _setup(tmp_path, submitted=True, event=False)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(unified.UnifiedDecisionError, match="without generation event"):
+    with pytest.raises(unified.UnifiedDecisionError, match="without valid generation event"):
         unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
     assert "submit" not in calls
 
@@ -174,7 +179,7 @@ def test_event_prompt_mismatch_stops(tmp_path: Path, monkeypatch: pytest.MonkeyP
     _setup(tmp_path, submitted=True, event_sha="f" * 64)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(cont.ContinuationError, match="prompt SHA mismatch"):
+    with pytest.raises(unified.UnifiedDecisionError, match="submission evidence invalid"):
         unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
     assert "submit" not in calls
 
@@ -183,7 +188,7 @@ def test_new_run_id_then_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     def new_run(root: Path, *, deps: dict[str, Any], run_id: str) -> dict[str, Any]:
         assert run_id.startswith("mv-")
         assert deps["load_config"](root)["stop_before_flow_submit"] is False
-        d = _setup(root, job="interrupted", state="STOPPED_BEFORE_FLOW_SUBMIT")
+        d = _setup(root, job="interrupted", state="STOPPED_BEFORE_FLOW_SUBMIT", event=False)
         binding = json.loads((d / "visual_theme_binding.json").read_text(encoding="utf-8"))
         binding["run_id"] = run_id
         (d / "visual_theme_binding.json").write_text(
@@ -198,21 +203,20 @@ def test_new_run_id_then_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert first["unified_run_id"].startswith("mv-")
 
     _patch(monkeypatch)
-    calls: dict[str, Any] = {}
-    second = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    calls = {}
+    second = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls, submit_once=True))
     assert second["unified_mode"] == "resume"
     assert second["unified_job_id"] == "interrupted"
-    assert "submit" not in calls
+    assert calls.get("submit") == 1
     assert second["state"] == "DRAFT_SAVED"
 
 
 def test_manual_block_is_recognized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _setup(tmp_path, state="BLOCKED_UPLOADER_IDENTITY")
+    _setup(tmp_path, state="BLOCKED_UPLOADER_IDENTITY", event=False)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
-    assert result["unified_mode"] == "blocked"
-    assert result["unified_job_id"] == "job-1"
+    with pytest.raises(cont.ContinuationError, match="identity preflight failed"):
+        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls, identity_verified=False))
     assert "submit" not in calls and "upload" not in calls
 
 
@@ -229,3 +233,70 @@ def test_completed_job_does_not_upload(tmp_path: Path, monkeypatch: pytest.Monke
     })
     assert result["unified_mode"] == "new"
     assert "upload" not in calls and "submit" not in calls
+
+
+def _write_pending(d: Path, *, run_id: str = "mv-frozen", sha: str | None = None) -> None:
+    (d / "flow_submission_pending.json").write_text(json.dumps({
+        "schema_version": 1, "status": "PENDING", "job_id": "job-1",
+        "run_id": run_id, "frozen_run_id": run_id,
+        "flow_prompt_sha256": sha or prompt_sha256(PROMPT.strip()),
+        "created_at": "2026-11-28T22:00:00",
+    }), encoding="utf-8")
+
+
+def test_generate_raises_after_click_leaves_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _setup(tmp_path, submitted=False, event=False)
+    _patch(monkeypatch)
+    deps = _deps(tmp_path, {}, submit_once=True)
+    def raising_submit(*_a: Any, **_k: Any) -> dict[str, Any]:
+        raise RuntimeError("timeout after platform accepted Generate")
+    deps["submit"] = raising_submit
+    result = unified.run_unified(tmp_path, deps=deps)
+    assert result["state"] == "FAILED"
+    assert (d / "flow_submission_pending.json").is_file()
+
+
+def test_pending_without_event_blocks_next_bat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _setup(tmp_path, state="FAILED", submitted=False, event=False)
+    _write_pending(d)
+    _patch(monkeypatch)
+    calls: dict[str, Any] = {}
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert result["unified_mode"] == "blocked"
+    assert "PENDING" in result["unified_reason"]
+    assert "submit" not in calls and "upload" not in calls
+
+
+def test_pending_with_event_resumes_without_generate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _setup(tmp_path, submitted=True, event=True, final=True)
+    _write_pending(d)
+    _patch(monkeypatch)
+    calls: dict[str, Any] = {}
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert result["unified_mode"] == "resume"
+    assert result["state"] == "DRAFT_SAVED"
+    assert "submit" not in calls
+    assert calls["upload"] == TITLE
+
+
+def test_pending_run_id_mismatch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _setup(tmp_path, submitted=False, event=False)
+    _write_pending(d, run_id="mv-other")
+    _patch(monkeypatch)
+    calls: dict[str, Any] = {}
+    with pytest.raises(unified.UnifiedDecisionError, match="submission evidence invalid"):
+        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert "submit" not in calls
+
+
+def test_identity_fail_then_recover_generate_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _setup(tmp_path, state="BLOCKED_UPLOADER_IDENTITY", event=False)
+    _patch(monkeypatch)
+    calls: dict[str, Any] = {}
+    with pytest.raises(cont.ContinuationError):
+        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls, identity_verified=False))
+    assert "submit" not in calls
+    calls2: dict[str, Any] = {}
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls2, submit_once=True))
+    assert result["state"] == "DRAFT_SAVED"
+    assert calls2.get("submit") == 1

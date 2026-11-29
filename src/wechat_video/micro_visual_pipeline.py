@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from . import channels_uploader as cu
 from . import micro_visual_dedup as dedup
+from .micro_visual_flow_guard import guard_before_submit
 from .micro_visual_flow_identity import FlowGenerationCapture
 from .micro_visual_article_source import (
     ARTICLE_SOURCE_READY,
@@ -395,6 +396,22 @@ def run_literature_micro_visual(
                 "scene_recipe_sha256": recipe_hash,
                 "flow_submitted": False, "state": "BLOCKED_UPLOADER_IDENTITY",
             })
+            # The job directory and plan already exist: write the MAIN ledger too,
+            # so the unified entry can resume it instead of treating it as corrupt.
+            _append_ledger(ledger_path, {
+                "job_id": job_id,
+                "draft_state": "BLOCKED_UPLOADER_IDENTITY",
+                "flow_submitted": False,
+                "run_id": run_id,
+                "article_id": evidence.get("article_id"),
+                "source_article_sha256": evidence.get("source_article_sha256"),
+                "upstream_run_id": acquisition.get("run_id"),
+                "flow_prompt_path": str(run_dir / "flow_prompt.txt"),
+                "flow_prompt_sha256": prompt_sha256(prompt),
+                "identity": identity,
+                "reason": "Channels account identity preflight failed before Flow generation",
+                "created_at": datetime.now().isoformat(timespec="seconds"),
+            })
             return _result(
                 "BLOCKED_UPLOADER_IDENTITY",
                 reason="Channels account identity preflight failed before Flow generation",
@@ -405,6 +422,12 @@ def run_literature_micro_visual(
         with deps["browser"](websocket, config) as controller:
             identity_capture = deps["flow_capture"](controller.page, run_dir, config, prompt)
             identity_capture.install()
+            # Durable intent BEFORE the Generate click. If the platform accepts
+            # the request and this process dies, the next run sees the marker
+            # and never submits a second Generate.
+            guard_before_submit(
+                run_dir, job_id=job_id, run_id=run_id, prompt=prompt
+            )
             submission = deps["submit"](controller.page, config, prompt)
             submitted = True
             flow_identity = identity_capture.capture(

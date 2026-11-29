@@ -8,6 +8,9 @@ from typing import Any
 import pytest
 
 from wechat_video import micro_visual_unified as unified
+from wechat_video.micro_visual_plan import prompt_sha256
+
+PROMPT = "Create one 15 second 9:16 video.\nOne continuous microscopic shot: test.\n"
 
 
 def _job(root: Path, job_id: str, *, state: str = "STOPPED_BEFORE_FLOW_SUBMIT",
@@ -16,11 +19,19 @@ def _job(root: Path, job_id: str, *, state: str = "STOPPED_BEFORE_FLOW_SUBMIT",
     d = root / "outputs" / job_id
     d.mkdir(parents=True, exist_ok=True)
     if artifacts:
-        for name in ("micro_visual_plan.json", "flow_prompt.txt",
-                     "visual_theme_binding.json", "source_evidence.json"):
-            (d / name).write_text("{}", encoding="utf-8")
+        (d / "micro_visual_plan.json").write_text(json.dumps({"job_id": job_id}), encoding="utf-8")
+        (d / "flow_prompt.txt").write_text(PROMPT, encoding="utf-8")
+        (d / "visual_theme_binding.json").write_text(json.dumps({
+            "run_id": "mv-test", "article_id": "100000884_0",
+            "source_article_sha256": "a" * 64, "source_run_id": "src-run",
+        }), encoding="utf-8")
+        (d / "source_evidence.json").write_text("{}", encoding="utf-8")
     if event:
-        (d / "flow_generation_event.json").write_text("{}", encoding="utf-8")
+        (d / "flow_generation_event.json").write_text(json.dumps({
+            "job_id": job_id, "run_id": "mv-test",
+            "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
+            "flow_generation_status": "SUBMITTED",
+        }), encoding="utf-8")
     ledger = root / unified.LEDGER_PATH
     ledger.parent.mkdir(parents=True, exist_ok=True)
     record: dict[str, Any] = {"job_id": job_id, "draft_state": state}
@@ -158,7 +169,7 @@ def test_corrupt_job_stops_instead_of_new_run(tmp_path: Path) -> None:
 
 def test_submitted_without_event_stops(tmp_path: Path) -> None:
     _job(tmp_path, "unsafe", state="FAILED", flow_submitted=True)
-    with pytest.raises(unified.UnifiedDecisionError, match="without generation event"):
+    with pytest.raises(unified.UnifiedDecisionError, match="without valid generation event"):
         unified.classify_jobs(tmp_path)
 
 

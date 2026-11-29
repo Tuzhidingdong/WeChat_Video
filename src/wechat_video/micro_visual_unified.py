@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .micro_visual_browser import load_flow_config
+from .micro_visual_flow_guard import FlowGuardError, submission_state
 from .micro_visual_continuation import (
     continue_micro_visual_run, finalize_existing_draft,
 )
@@ -20,10 +21,13 @@ JOB_MARKER = "micro_visual_plan.json"
 RESUMABLE_STATES = {
     "STOPPED_BEFORE_FLOW_SUBMIT", "FAILED", "FLOW_SUBMISSION_UNKNOWN",
     "BLOCKED_FLOW_DOWNLOAD", "FAILED_DRAFT_SAVE", "FAILED_VIDEO_VALIDATION",
+    # Uploader identity is checked again on every resume; once the user fixes
+    # login/account, the original job continues from the Flow stage.
+    "BLOCKED_UPLOADER_IDENTITY",
 }
 # Real jobs that need a human/platform condition cleared; never auto-restarted.
 MANUAL_BLOCK_STATES = {
-    "BLOCKED_UPLOADER_IDENTITY", "BLOCKED_FLOW_15S_UNAVAILABLE",
+    "BLOCKED_FLOW_15S_UNAVAILABLE",
     "BLOCKED_FLOW_QUOTA", "BLOCKED_BROWSER_PROFILE",
     "BLOCKED_DRAFT_UPLOAD_ADAPTER", "UPLOAD_UNKNOWN",
 }
@@ -88,6 +92,7 @@ def classify_jobs(root: Path) -> Decision:
     problems: list[str] = []
     resumable: list[str] = []
     blocked: list[str] = []
+    pending_jobs: list[str] = []
     completed: list[str] = []
     for job_id in sorted(set(ledger) | set(dirs)):
         record = ledger.get(job_id)
@@ -112,23 +117,52 @@ def classify_jobs(root: Path) -> Decision:
             problems.append(f"{job_id}: job directory has no ledger state")
             continue
         state = str(record.get("draft_state") or "")
+        try:
+            binding = json.loads((job_dir / "visual_theme_binding.json").read_text(encoding="utf-8"))
+            prompt_file = job_dir / "flow_prompt_submitted.txt"
+            if not prompt_file.is_file():
+                prompt_file = job_dir / "flow_prompt.txt"
+            prompt = prompt_file.read_text(encoding="utf-8").strip()
+            guard_state = submission_state(
+                job_dir, job_id=job_id,
+                run_id=str(binding.get("run_id") or ""), prompt=prompt,
+            )
+        except (OSError, json.JSONDecodeError, FlowGuardError) as exc:
+            problems.append(f"{job_id}: submission evidence invalid: {exc}")
+            continue
         if state == "DRAFT_SAVED":
             draft = record.get("verified_draft")
             if not isinstance(draft, dict) or not str(draft.get("title") or "").strip():
                 problems.append(f"{job_id}: DRAFT_SAVED without verified_draft")
                 continue
             completed.append(job_id)
+        elif guard_state == "pending":
+            pending_jobs.append(job_id)
+        elif guard_state == "submitted":
+            if state == "BLOCKED_UPLOADER_IDENTITY" or record.get("flow_submitted") is not True:
+                problems.append(f"{job_id}: submitted Flow evidence conflicts with ledger state {state!r}")
+                continue
+            resumable.append(job_id)
+        elif record.get("flow_submitted") is True:
+            problems.append(f"{job_id}: flow_submitted=true without valid generation event")
         elif state in MANUAL_BLOCK_STATES:
             blocked.append(job_id)
-        elif record.get("flow_submitted") is True or state in RESUMABLE_STATES:
-            if record.get("flow_submitted") is True and not (job_dir / "flow_generation_event.json").is_file():
-                problems.append(f"{job_id}: flow_submitted=true without generation event")
-                continue
+        elif state in RESUMABLE_STATES:
             resumable.append(job_id)
         else:
             problems.append(f"{job_id}: unknown state {state!r}")
     if problems:
         raise UnifiedDecisionError("; ".join(problems))
+    if pending_jobs:
+        if len(pending_jobs) > 1 or resumable or blocked:
+            raise UnifiedDecisionError(
+                "unclear which job to continue; pending=" + ",".join(pending_jobs)
+                + " resumable=" + ",".join(resumable) + " blocked=" + ",".join(blocked)
+            )
+        job_id = pending_jobs[0]
+        return Decision("blocked", job_id,
+                        "FLOW_SUBMISSION_PENDING: Generate may have been accepted; verify manually",
+                        {"job_id": job_id, "state": "FLOW_SUBMISSION_PENDING"})
     if len(resumable) > 1 or len(blocked) > 1 or (resumable and blocked):
         raise UnifiedDecisionError(
             "unclear which job to continue; resumable=" + ",".join(resumable)
