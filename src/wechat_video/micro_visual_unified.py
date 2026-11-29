@@ -162,6 +162,8 @@ def classify_jobs(root: Path) -> Decision:
         status = classification or (
             "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
             if flow_submitted is True
+            else "PRE_SUBMISSION_EVIDENCE_INCOMPLETE"
+            if str((record or {}).get("draft_state") or "") == "STOPPED_BEFORE_FLOW_SUBMIT"
             else "INCOMPLETE_JOB_EVIDENCE"
             if flow_submitted is False
             else "JOB_STATE_UNKNOWN"
@@ -182,7 +184,15 @@ def classify_jobs(root: Path) -> Decision:
 
         if job_dir is None:
             if state in PRE_JOB_STATES:
-                if record.get("flow_submitted") is True:
+                flow_flag = record.get("flow_submitted")
+                if (flow_flag is not True and flow_flag is not False and flow_flag is not None
+                        and "flow_submitted" in record):
+                    quarantine(
+                        job_id, record,
+                        f"invalid flow_submitted value {flow_flag!r}; refusing to infer submission state",
+                        classification="SUBMISSION_FLAG_INVALID",
+                    )
+                elif flow_flag is True:
                     quarantine(
                         job_id, record,
                         "pre-job state conflicts with flow_submitted=true; submission status requires manual investigation",
@@ -276,15 +286,22 @@ def classify_jobs(root: Path) -> Decision:
         elif state in MANUAL_BLOCK_STATES:
             blocked.append(job_id)
         elif state in RESUMABLE_STATES:
-            # A named STOPPED_BEFORE_FLOW_SUBMIT state is explicit stage
-            # evidence. Other resumable states require an explicit False flag;
-            # a missing flag is unknown, not proof that Generate was not sent.
-            if state == "STOPPED_BEFORE_FLOW_SUBMIT" or flow_flag is False:
+            # Only an explicit pre-submit stop, or a pre-submit failure state
+            # with an explicit False flag, may continue toward Generate. States
+            # that imply post-submit work require the verified-event branch above.
+            safe_pre_submit = (
+                state == "STOPPED_BEFORE_FLOW_SUBMIT"
+                or (
+                    state in {"FAILED", "BLOCKED_UPLOADER_IDENTITY"}
+                    and flow_flag is False
+                )
+            )
+            if safe_pre_submit:
                 resumable.append(job_id)
             else:
                 quarantine(
                     job_id, record,
-                    "flow_submitted is missing; missing is not False, so this job cannot be resumed automatically",
+                    "this state lacks positive evidence that Generate was not submitted; cannot resume toward Generate automatically",
                     classification="SUBMISSION_STATUS_UNKNOWN",
                 )
         else:
