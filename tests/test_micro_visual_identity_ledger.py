@@ -97,8 +97,9 @@ def test_contradictory_identity_block_with_submitted_flow_stops(tmp_path: Path) 
     _deps({"verified": False})
     job_dir = tmp_path / "outputs" / JOB
     job_dir.mkdir(parents=True)
-    for name in ("micro_visual_plan.json", "flow_prompt.txt",
-                 "visual_theme_binding.json", "source_evidence.json"):
+    (job_dir / "micro_visual_plan.json").write_text(
+        json.dumps({"job_id": JOB}), encoding="utf-8")
+    for name in ("flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"):
         (job_dir / name).write_text("{}", encoding="utf-8")
     (job_dir / "visual_theme_binding.json").write_text(json.dumps({
         "run_id": "mv-1", "article_id": "100000884_0",
