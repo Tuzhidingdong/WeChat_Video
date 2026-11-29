@@ -27,5 +27,11 @@
     "task_status_region": "",
     "download_button": ""
   },
-  "minimize_window": true
+  "minimize_window": true,
+  "job_id_suffix": "prompt_review",
+  "article_upstream_daily_runs_dir": "E:\\Agent\\WeChat\\data\\daily_runs",
+  "article_publication_evidence_root": "E:\\Agent\\WeChat\\Video\\outputs",
+  "article_summary_input_root": "",
+  "uploader_edge_profile_dir": "E:\\Agent\\WeChat\\Video\\runtime\\edge-profile",
+  "uploader_session_file": "E:\\Agent\\WeChat\\Video\\runtime\\edge_session.json"
 }
