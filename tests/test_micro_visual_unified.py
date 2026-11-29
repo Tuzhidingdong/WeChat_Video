@@ -374,3 +374,16 @@ def test_failed_job_with_explicit_false_and_no_pending_marker_can_resume(
     decision = unified.classify_jobs(tmp_path)
     assert decision.action == "resume"
     assert decision.job_id == "failed-before-submit"
+
+
+def test_post_submit_state_with_false_flag_is_quarantined_as_conflicting_evidence(
+        tmp_path: Path) -> None:
+    _job(tmp_path, "download-state-conflict", state="BLOCKED_FLOW_DOWNLOAD",
+         flow_submitted=False, event=False)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "download-state-conflict"
+    assert item["flow_submitted"] is False
+    assert item["classification"] == "SUBMISSION_STATUS_UNKNOWN"
+    assert "lacks positive evidence" in item["reason"]
