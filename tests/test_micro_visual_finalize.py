@@ -16,6 +16,7 @@ def test_finalize_existing_draft_without_upload(tmp_path: Path, monkeypatch) -> 
     }), encoding="utf-8")
     (d / "channels_draft.json").write_text(json.dumps({"title": title}), encoding="utf-8")
     (d / "flow_generation_event.json").write_text(json.dumps({
+        "job_id": JOB, "run_id": "mv-frozen",
         "flow_model": "Omni Flash 1.2", "flow_generation_status": "SUBMITTED",
         "flow_prompt_sha256": "b" * 64,
     }), encoding="utf-8")
