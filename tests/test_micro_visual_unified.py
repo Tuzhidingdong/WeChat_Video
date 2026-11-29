@@ -207,6 +207,8 @@ def test_report_folder_with_copied_plan_is_not_a_job(tmp_path: Path) -> None:
         (d / "micro_visual_plan.json").write_text(
             json.dumps({"job_id": copied_job}), encoding="utf-8")
         (d / "EXECUTION_REPORT.md").write_text("diagnostic report", encoding="utf-8")
+        (d / "ARTIFACT_SHA256.txt").write_text("diagnostic hashes", encoding="utf-8")
+        (d / "CODE_CHANGE_SUMMARY.md").write_text("diagnostic changes", encoding="utf-8")
 
     decision = unified.classify_jobs(tmp_path)
     assert decision.action == "new"
@@ -239,6 +241,15 @@ def test_pre_job_state_with_flow_submitted_true_still_blocks(tmp_path: Path) -> 
     }) + "\n", encoding="utf-8")
 
     with pytest.raises(unified.UnifiedDecisionError, match="pre-job state conflicts"):
+        unified.classify_jobs(tmp_path)
+
+
+def test_unidentified_plan_mismatch_is_not_silently_ignored(tmp_path: Path) -> None:
+    d = tmp_path / "outputs" / "possibly-corrupt-job"
+    d.mkdir(parents=True)
+    (d / "micro_visual_plan.json").write_text(
+        json.dumps({"job_id": "different-job-id"}), encoding="utf-8")
+    with pytest.raises(unified.UnifiedDecisionError, match="no ledger state"):
         unified.classify_jobs(tmp_path)
 
 
