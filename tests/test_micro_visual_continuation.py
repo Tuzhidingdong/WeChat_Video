@@ -138,6 +138,7 @@ def test_submitted_without_video_resumes_download_without_new_generate(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = _job(tmp_path)
     (d / "flow_generation_event.json").write_text(json.dumps({
+        "job_id": JOB, "run_id": "mv-frozen",
         "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
         "flow_submission_timestamp": "2026-11-28T22:00:00",
         "flow_model": "Omni Flash 1.2", "flow_duration": 15,
