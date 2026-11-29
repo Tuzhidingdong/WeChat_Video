@@ -119,6 +119,10 @@ def _deps(tmp: Path, calls: dict[str, Any], *, submit_once: bool = False,
             "verified_draft": {"title": evidence["draft_title"], "row_text": TITLE + " 2026-11-28"},
         }
 
+    def start_independent_job(_root: Path, *, deps: dict[str, Any], run_id: str) -> dict[str, Any]:
+        calls["new_run"] = run_id
+        return {"state": "NEW_RUN", "job_id": "independent-job", "run_id": run_id}
+
     return {
         "verify_identity": lambda *_a, **_k: {
             "verified": identity_verified, "account_name": "成核生长"},
@@ -131,6 +135,7 @@ def _deps(tmp: Path, calls: dict[str, Any], *, submit_once: bool = False,
         "capture": lambda *_a, **_k: Capture(),
         "download_result": download,
         "upload": upload,
+        "new_run": start_independent_job,
     }
 
 
@@ -166,22 +171,35 @@ def test_submitted_with_video_skips_download_and_uploads(tmp_path: Path, monkeyp
     assert calls["upload"] == TITLE
 
 
-def test_submitted_without_event_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_submitted_without_event_is_quarantined_from_new_job(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _setup(tmp_path, submitted=True, event=False)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(unified.UnifiedDecisionError, match="without valid generation event"):
-        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
-    assert "submit" not in calls
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert result["unified_mode"] == "new"
+    item = result["unified_quarantined_jobs"][0]
+    assert item["job_id"] == "job-1"
+    assert item["flow_submitted"] is True
+    assert item["classification"] == "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
+    assert "never Generate this job again" in item["reason"]
+    assert "submit" not in calls and "upload" not in calls
+    assert calls["new_run"] == result["unified_run_id"]
 
 
-def test_event_prompt_mismatch_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_event_prompt_mismatch_quarantines_old_job(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _setup(tmp_path, submitted=True, event_sha="f" * 64)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(unified.UnifiedDecisionError, match="submission evidence invalid"):
-        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
-    assert "submit" not in calls
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert result["unified_mode"] == "new"
+    item = result["unified_quarantined_jobs"][0]
+    assert item["job_id"] == "job-1"
+    assert item["flow_submitted"] is True
+    assert "submission evidence invalid" in item["reason"]
+    assert "submit" not in calls and "upload" not in calls
+    assert calls["new_run"] == result["unified_run_id"]
 
 
 def test_new_run_id_then_resume(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -256,15 +274,20 @@ def test_generate_raises_after_click_leaves_pending(tmp_path: Path, monkeypatch:
     assert (d / "flow_submission_pending.json").is_file()
 
 
-def test_pending_without_event_blocks_next_bat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pending_without_event_isolated_from_independent_new_job(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = _setup(tmp_path, state="FAILED", submitted=False, event=False)
     _write_pending(d)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
     result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
-    assert result["unified_mode"] == "blocked"
-    assert "PENDING" in result["unified_reason"]
+    assert result["unified_mode"] == "new"
+    item = result["unified_quarantined_jobs"][0]
+    assert item["job_id"] == "job-1"
+    assert item["classification"] == "FLOW_SUBMISSION_PENDING"
+    assert "do not retry Generate" in item["reason"]
     assert "submit" not in calls and "upload" not in calls
+    assert calls["new_run"] == result["unified_run_id"]
 
 
 def test_pending_with_event_resumes_without_generate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -279,14 +302,19 @@ def test_pending_with_event_resumes_without_generate(tmp_path: Path, monkeypatch
     assert calls["upload"] == TITLE
 
 
-def test_pending_run_id_mismatch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pending_run_id_mismatch_quarantines_old_job(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = _setup(tmp_path, submitted=False, event=False)
     _write_pending(d, run_id="mv-other")
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(unified.UnifiedDecisionError, match="submission evidence invalid"):
-        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
-    assert "submit" not in calls
+    result = unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+    assert result["unified_mode"] == "new"
+    item = result["unified_quarantined_jobs"][0]
+    assert item["job_id"] == "job-1"
+    assert "run_id mismatch" in item["reason"]
+    assert "submit" not in calls and "upload" not in calls
+    assert calls["new_run"] == result["unified_run_id"]
 
 
 def test_identity_fail_then_recover_generate_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
