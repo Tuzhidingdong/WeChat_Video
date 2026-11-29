@@ -128,7 +128,9 @@ def _load_history_policy(root: Path) -> dict[str, Any]:
         policy = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise UnifiedDecisionError(f"history policy is unreadable: {exc}") from exc
-    ids = policy.get("ignored_job_ids") if isinstance(policy, dict) else None
+    if not isinstance(policy, dict):
+        raise UnifiedDecisionError("history policy must be a JSON object")
+    ids = policy.get("ignored_job_ids")
     if (
         policy.get("schema_version") != HISTORY_POLICY_SCHEMA
         or policy.get("policy") != "ignore_preexisting_history"
@@ -161,7 +163,7 @@ def initialize_history_policy(root: Path) -> dict[str, Any]:
         )
     dirs = _job_dirs(root)
     ignored_job_ids = sorted(set(ledger) | set(dirs))
-    directory_manifest = "\\n".join(sorted(dirs)).encode("utf-8")
+    directory_manifest = "\n".join(sorted(dirs)).encode("utf-8")
     policy = {
         "schema_version": HISTORY_POLICY_SCHEMA,
         "policy": "ignore_preexisting_history",
@@ -172,7 +174,7 @@ def initialize_history_policy(root: Path) -> dict[str, Any]:
         "job_directory_names_sha256": hashlib.sha256(directory_manifest).hexdigest(),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(policy, ensure_ascii=False, indent=2) + "\\n"
+    payload = json.dumps(policy, ensure_ascii=False, indent=2) + "\n"
     try:
         with path.open("x", encoding="utf-8") as handle:
             handle.write(payload)
