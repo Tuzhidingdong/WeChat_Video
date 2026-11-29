@@ -391,6 +391,8 @@ def ensure_edge_session(
         args.append("--headless=new")
     else:
         args.append("--new-window")
+        if bool(config.get("start_minimized", False)):
+            args.append("--start-minimized")
     args.append(open_url or str(config["create_url"]))
     creationflags = 0
     if os.name == "nt":
