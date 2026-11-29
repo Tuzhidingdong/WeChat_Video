@@ -340,6 +340,24 @@ def test_multiple_unfinished_jobs_without_reliable_dates_still_stop(tmp_path: Pa
         unified.classify_jobs(tmp_path)
 
 
+def test_latest_manual_block_prevents_resuming_an_older_job(tmp_path: Path) -> None:
+    _job(tmp_path, "older-safe", created_at="2026-11-29T08:00:00")
+    _job(tmp_path, "newer-quota-block", state="BLOCKED_FLOW_QUOTA",
+         created_at="2026-11-29T09:00:00")
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "blocked"
+    assert decision.job_id == "newer-quota-block"
+    assert decision.evidence["superseded_job_ids"] == ["older-safe"]
+
+
+def test_invalid_history_policy_fails_closed(tmp_path: Path) -> None:
+    policy = tmp_path / unified.HISTORY_POLICY_PATH
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    policy.write_text("{not json", encoding="utf-8")
+    with pytest.raises(unified.UnifiedDecisionError, match="history policy is unreadable"):
+        unified.classify_jobs(tmp_path)
+
+
 def test_history_baseline_ignores_all_preexisting_jobs_without_deleting_them(
         tmp_path: Path) -> None:
     old = _job(tmp_path, "old-job", state="STOPPED_BEFORE_FLOW_SUBMIT")
