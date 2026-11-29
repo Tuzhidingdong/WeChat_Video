@@ -35,6 +35,8 @@ MANUAL_BLOCK_STATES = {
 PRE_JOB_STATES = {
     "CONFIG_FAILURE", "BLOCKED_ARTICLE_SOURCE", "SKIPPED_NO_NEW_ARTICLE",
     "SKIPPED_NO_ELIGIBLE_SUMMARY", "SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE",
+    # Legacy records created before a production job directory existed.
+    "STOPPED_AFTER_ARTICLE_SUMMARY", "BLOCKED_UPSTREAM_ACQUISITION",
 }
 
 
@@ -72,14 +74,45 @@ def _read_ledger(root: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
 
 
 def _job_dirs(root: Path) -> dict[str, Path]:
+    """Return production job directories whose plan identity matches the directory.
+
+    Acceptance/report folders sometimes contain copied plan files. A marker alone
+    is insufficient: the embedded job_id must identify this exact directory.
+    Malformed or identity-less markers remain candidates so classification fails
+    closed rather than silently treating damaged production state as absent.
+    """
     outputs = root / "outputs"
     found: dict[str, Path] = {}
     if not outputs.is_dir():
         return found
     for path in sorted(outputs.iterdir()):
-        if path.is_dir() and (path / JOB_MARKER).is_file():
+        marker = path / JOB_MARKER
+        if not path.is_dir() or not marker.is_file():
+            continue
+        try:
+            plan = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
             found[path.name] = path
+            continue
+        if isinstance(plan, dict):
+            plan_job_id = str(plan.get("job_id") or "").strip()
+            if plan_job_id and plan_job_id != path.name:
+                # This is a copied artifact for another job, not this directory.
+                continue
+        found[path.name] = path
     return found
+
+
+def _has_verified_draft(record: dict[str, Any] | None) -> bool:
+    """A persisted, read-back verified draft is terminal evidence."""
+    if not isinstance(record, dict):
+        return False
+    draft = record.get("verified_draft")
+    return (
+        isinstance(draft, dict)
+        and bool(str(draft.get("title") or "").strip())
+        and bool(str(draft.get("row_text") or "").strip())
+    )
 
 
 def classify_jobs(root: Path) -> Decision:
@@ -97,17 +130,25 @@ def classify_jobs(root: Path) -> Decision:
     for job_id in sorted(set(ledger) | set(dirs)):
         record = ledger.get(job_id)
         job_dir = dirs.get(job_id)
-        if job_dir is None:
-            state = str((record or {}).get("draft_state") or "")
-            if state in PRE_JOB_STATES:
-                # No job directory was ever created: this is a ledger-only
-                # failure, not an unfinished job. It must not block a new run.
+        state = str((record or {}).get("draft_state") or "")
+
+        # A verified, terminal draft is complete even when its historical job
+        # predates today's binding/source-evidence/event schema. Never re-upload it.
+        if state == "DRAFT_SAVED":
+            if _has_verified_draft(record):
+                completed.append(job_id)
                 continue
-            if state == "DRAFT_SAVED":
-                problems.append(f"{job_id}: DRAFT_SAVED ledger has no job directory")
-            else:
-                problems.append(f"{job_id}: ledger record has no job directory")
+            problems.append(f"{job_id}: DRAFT_SAVED without valid verified_draft")
             continue
+
+        if job_dir is None:
+            if state in PRE_JOB_STATES:
+                # No production job directory was ever created: this is a
+                # ledger-only upstream failure, not an unfinished video job.
+                continue
+            problems.append(f"{job_id}: ledger record has no job directory")
+            continue
+
         required = [JOB_MARKER, "flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
         missing = [name for name in required if not (job_dir / name).is_file()]
         if missing:
@@ -116,8 +157,10 @@ def classify_jobs(root: Path) -> Decision:
         if record is None:
             problems.append(f"{job_id}: job directory has no ledger state")
             continue
-        state = str(record.get("draft_state") or "")
         try:
+            plan = json.loads((job_dir / JOB_MARKER).read_text(encoding="utf-8"))
+            if not isinstance(plan, dict) or str(plan.get("job_id") or "").strip() != job_id:
+                raise ValueError("plan job_id does not match directory identity")
             binding = json.loads((job_dir / "visual_theme_binding.json").read_text(encoding="utf-8"))
             prompt_file = job_dir / "flow_prompt_submitted.txt"
             if not prompt_file.is_file():
@@ -127,16 +170,10 @@ def classify_jobs(root: Path) -> Decision:
                 job_dir, job_id=job_id,
                 run_id=str(binding.get("run_id") or ""), prompt=prompt,
             )
-        except (OSError, json.JSONDecodeError, FlowGuardError) as exc:
+        except (OSError, json.JSONDecodeError, FlowGuardError, ValueError) as exc:
             problems.append(f"{job_id}: submission evidence invalid: {exc}")
             continue
-        if state == "DRAFT_SAVED":
-            draft = record.get("verified_draft")
-            if not isinstance(draft, dict) or not str(draft.get("title") or "").strip():
-                problems.append(f"{job_id}: DRAFT_SAVED without verified_draft")
-                continue
-            completed.append(job_id)
-        elif guard_state == "pending":
+        if guard_state == "pending":
             pending_jobs.append(job_id)
         elif guard_state == "submitted":
             if state == "BLOCKED_UPLOADER_IDENTITY" or record.get("flow_submitted") is not True:
