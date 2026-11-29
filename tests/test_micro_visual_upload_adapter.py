@@ -132,6 +132,10 @@ def _install_upload_patches(
 ) -> dict[str, Any]:
     """Replace every ``cu.*`` dependency used by ``upload_micro_visual_run``."""
     monkeypatch.setattr(adapter, "_assert_save_button_ready", lambda page, sel, title: None)
+    monkeypatch.setattr(
+        adapter, "verify_uploader_identity",
+        lambda *_a, **_k: {"verified": True, "account_name": "成核生长", "account_id": "fixture"},
+    )
     monkeypatch.setattr(adapter, "_bind_upload_page", lambda context, **kwargs: {
         "source_run_id": kwargs["source_run_id"],
         "upload_job_id": kwargs["upload_job_id"],
@@ -419,6 +423,53 @@ def test_account_mismatch_fails_closed(tmp_path: Path, monkeypatch) -> None:
     _assert_no_qa_writes(rec)
 
 
+def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    run_dir = _make_run(tmp_path, name="flow-post-restart-identity-failure")
+    rec = _install_upload_patches(monkeypatch)
+    monkeypatch.setattr(
+        adapter, "verify_uploader_identity",
+        lambda *_a, **_k: {"verified": False, "reason": "home_identity_not_confirmed"},
+    )
+
+    with pytest.raises(MicroVisualUploadError, match="reconfirmed after browser restart"):
+        upload_micro_visual_run(tmp_path, run_dir, _evidence())
+
+    failed_job = rec["save_job_calls"][-1][1]
+    assert failed_job["state"] == "FAILED_BEFORE_SAVE"
+    assert failed_job["pre_save_failure_confirmed"] is True
+    assert failed_job["save_click_count"] == 0
+    assert not failed_job.get("upload_started_at")
+    assert cu._safe_failed_before_upload(failed_job)
+    assert rec["pw"].stopped is False
+    assert rec["save_clicks"] == []
+
+
+def test_failure_before_save_is_persisted_as_retryable_with_snapshot(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    run_dir = _make_run(tmp_path, name="flow-pre-save-failure")
+
+    def fail_readiness(page, selectors, title):
+        raise MicroVisualUploadError(BLOCKED_DRAFT_UPLOAD_ADAPTER, "save button not ready")
+
+    rec = _install_upload_patches(monkeypatch)
+    monkeypatch.setattr(adapter, "_assert_save_button_ready", fail_readiness)
+
+    with pytest.raises(MicroVisualUploadError):
+        upload_micro_visual_run(tmp_path, run_dir, _evidence())
+
+    failed_job = rec["save_job_calls"][-1][1]
+    assert failed_job["state"] == "FAILED_BEFORE_SAVE"
+    assert failed_job["pre_save_failure_confirmed"] is True
+    assert isinstance(failed_job["pre_upload_snapshot"], dict)
+    assert failed_job["save_click_count"] == 0
+    assert not failed_job.get("save_click_attempted")
+    assert cu._safe_failed_before_upload(failed_job)
+    assert rec["save_clicks"] == []
+
+
 def test_upload_unknown_error_from_uploader_fails_closed(tmp_path: Path, monkeypatch) -> None:
     run_dir = _make_run(tmp_path, name="flow-unknown")
 
@@ -436,6 +487,39 @@ def test_upload_unknown_error_from_uploader_fails_closed(tmp_path: Path, monkeyp
     assert rec["pw"].stopped
     _assert_no_qa_reports(run_dir)
     _assert_no_qa_writes(rec)
+
+
+def test_readback_row_without_exact_title_is_not_marked_saved(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    run_dir = _make_run(tmp_path, name="flow-row-without-title")
+
+    def unknown_finalize(job, job_path, *, after, verified, verification_history, title):
+        job["state"] = "UPLOAD_UNKNOWN"
+        job["verified_draft"] = None
+        job["post_upload_snapshot"] = after
+        job["verification_history"] = verification_history
+        job["verified_matches"] = list(verified)
+
+    rec = _install_upload_patches(
+        monkeypatch,
+        verify_result=(
+            {"url": "https://channels.weixin.qq.com/platform/post/draftListManager",
+             "entries": ["仅含其他描述内容"]},
+            ["仅含其他描述内容"],
+            [],
+            1.0,
+        ),
+        finalize=unknown_finalize,
+    )
+
+    with pytest.raises(MicroVisualUploadError) as excinfo:
+        upload_micro_visual_run(tmp_path, run_dir, _evidence())
+
+    assert excinfo.value.state == FAILED_DRAFT_SAVE
+    failed_job = rec["save_job_calls"][-1][1]
+    assert failed_job["state"] == "UPLOAD_UNKNOWN"
+    assert failed_job["verified_draft"] is None
 
 
 def test_finalize_leaving_state_not_draft_saved_fails_closed(tmp_path: Path, monkeypatch) -> None:

@@ -474,6 +474,9 @@ def main(argv: list[str] | None = None) -> int:
                     + (f"job={result.get('unified_job_id')} " if result.get("unified_job_id") else "")
                     + message
                 )
+                unified_reason = str(result.get("unified_reason") or "").strip()
+                if unified_reason:
+                    message += f" 决策原因：{unified_reason}"
                 quarantined_jobs = result.get("unified_quarantined_jobs") or []
                 if quarantined_jobs:
                     message += (

@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from . import channels_uploader as cu
 from .channels_metadata import validate_channels_metadata
@@ -83,9 +84,15 @@ def verify_uploader_identity(
         home_ok = False
         while time.monotonic() < deadline:
             current_url = str(getattr(page, "url", "") or "")
+            parsed_url = urlparse(current_url)
             home_text = visible_text()
-            if (current_url.rstrip("/").endswith("/platform")
-                    and expected_name in home_text and expected_id in home_text):
+            if (
+                parsed_url.scheme == "https"
+                and parsed_url.hostname == "channels.weixin.qq.com"
+                and parsed_url.path.rstrip("/") == "/platform"
+                and expected_name in home_text
+                and expected_id in home_text
+            ):
                 home_ok = True
                 break
             page.wait_for_timeout(500)
@@ -107,10 +114,16 @@ def verify_uploader_identity(
         create_ok = False
         while time.monotonic() < deadline:
             current_url = str(getattr(page, "url", "") or "")
+            parsed_url = urlparse(current_url)
             create_text = visible_text()
-            if ("/login" not in current_url
-                    and ("短标题" in create_text or "视频描述" in create_text
-                         or "保存草稿" in create_text)):
+            if (
+                parsed_url.scheme == "https"
+                and parsed_url.hostname == "channels.weixin.qq.com"
+                and parsed_url.path.rstrip("/") == urlparse(create_url).path.rstrip("/")
+                and "/login" not in parsed_url.path
+                and ("短标题" in create_text or "视频描述" in create_text
+                     or "保存草稿" in create_text)
+            ):
                 create_ok = True
                 break
             page.wait_for_timeout(500)
@@ -316,6 +329,32 @@ def _wait_for_form_ready(page: Any, selectors: dict[str, Any], *, timeout_second
     )
 
 
+def _persist_upload_failure(
+    job: dict[str, Any], job_path: Path, error: BaseException, *, force_unknown: bool = False
+) -> None:
+    """Persist a truthful terminal state without making an unclicked Save ambiguous."""
+    state = str(job.get("state") or "")
+    if state in {DRAFT_SAVED, "BLOCKED_DUPLICATE_TITLE"}:
+        return
+    save_attempted = (
+        force_unknown
+        or bool(job.get("save_click_attempted"))
+        or int(job.get("save_click_count") or 0) > 0
+        or state in {"SAVE_REQUESTED", "UPLOAD_UNKNOWN"}
+    )
+    job["last_error_type"] = type(error).__name__
+    job["last_error"] = str(error)[:1200]
+    job["last_error_at"] = cu._now()
+    if save_attempted:
+        job["state"] = "UPLOAD_UNKNOWN"
+        job["save_outcome_uncertain"] = True
+    else:
+        job["state"] = "FAILED_BEFORE_SAVE"
+        job["pre_save_failure_confirmed"] = True
+        job["save_outcome_uncertain"] = False
+    cu._save_job(job_path, job)
+
+
 def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
     """Use a fresh page-scoped locator; cosmetic disabled styles are advisory."""
     button = cu._draft_save_button_with_info(page, selectors)
@@ -323,18 +362,13 @@ def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) 
         raise MicroVisualUploadError(
             BLOCKED_DRAFT_UPLOAD_ADAPTER, f"no visible save button on the target page for {title!r}"
         )
-    state = dict(button.get("state") or {})
+    # This inventory contains a fresh ElementHandle and Playwright's live
+    # enabled state, but no serialized DOM-state dictionary. The full real DOM
+    # readiness gate runs in channels_uploader immediately before the click.
     reasons: list[str] = []
-    if not button.get("enabled"):
+    handle = button.get("handle")
+    if not button.get("enabled") or handle is None or not handle.is_enabled():
         reasons.append("not enabled")
-    if state.get("disabled") is not None:
-        reasons.append("disabled attribute")
-    if str(state.get("ariaDisabled") or "").lower() == "true":
-        reasons.append("aria-disabled=true")
-    # CSS class/cursor styles are advisory only. They can look disabled while
-    # the underlying button is enabled; trust actual browser state instead.
-    if str(state.get("pointerEvents") or "") == "none":
-        reasons.append("pointer-events:none")
     if reasons:
         raise MicroVisualUploadError(
             BLOCKED_DRAFT_UPLOAD_ADAPTER,
@@ -409,8 +443,8 @@ def build_micro_visual_metadata(
     job_id: str,
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    # V3.0.2: the ONLY draft title source is the selected summary sentence.
-    # No channels_title/article_title fallback and no text rewriting.
+    # Use the already-resolved title from the frozen summary sentence/title
+    # fields. This adapter validates the contract; it never rewrites the text.
     draft = evidence.get("draft_title")
     if draft is None:
         draft = evidence.get("selected_sentence")
@@ -512,24 +546,43 @@ def upload_micro_visual_run(
     }
     cu._save_job(job_path, job)
     metadata_path = run_dir / "channels_draft.json"
-    cu._write_json_atomic(metadata_path, metadata)
-
     uploader_override = None
-    try:
-        uploader_override = load_flow_config(root).get("_uploader_config_override")
-    except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
-        uploader_override = None
     lifecycle = None
-    if restart_browser:
-        lifecycle = restart_upload_browser(root, config, uploader_override)
-    websocket_url = (lifecycle or {}).get("websocket")
-    if not websocket_url:
-        session, websocket_url = cu.ensure_edge_session(
-            root,
-            open_url=str(config["create_url"]),
-            config_override=uploader_override,
+    try:
+        cu._write_json_atomic(metadata_path, metadata)
+        try:
+            uploader_override = load_flow_config(root).get("_uploader_config_override")
+        except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
+            uploader_override = None
+        if restart_browser:
+            lifecycle = restart_upload_browser(root, config, uploader_override)
+
+        # Preflight may have used an older uploader browser session. Reconfirm
+        # both account name and account_id after the lifecycle operation.
+        post_restart_identity = verify_uploader_identity(
+            root, config_override=uploader_override
         )
-    playwright, browser, context = cu._connect_playwright(websocket_url)
+        if not post_restart_identity.get("verified"):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                "Channels account identity was not reconfirmed after browser restart: "
+                + str(post_restart_identity.get("reason") or "unknown reason"),
+            )
+
+        websocket_url = (lifecycle or {}).get("websocket")
+        if not websocket_url:
+            _session, websocket_url = cu.ensure_edge_session(
+                root,
+                open_url=str(config["create_url"]),
+                config_override=uploader_override,
+            )
+        playwright, browser, context = cu._connect_playwright(websocket_url)
+    except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
+        _persist_upload_failure(job, job_path, exc)
+        if isinstance(exc, MicroVisualUploadError):
+            raise
+        raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+
     try:
         lifecycle_restarted = bool((lifecycle or {}).get("closed_pids"))
         binding = _bind_upload_page(
@@ -552,6 +605,9 @@ def upload_micro_visual_run(
             draft_page = context.new_page()
             cu._open_draft_list_view(draft_page, config, selectors)
         before = cu._draft_snapshot(draft_page, selectors)
+        job["pre_upload_snapshot"] = before
+        job["pre_upload_snapshot_captured_at"] = cu._now()
+        job["draft_list_url"] = before.get("url")
         if cu._matching_draft_entries(before, metadata["title"], selectors):
             job["state"] = "BLOCKED_DUPLICATE_TITLE"
             cu._save_job(job_path, job)
@@ -559,16 +615,23 @@ def upload_micro_visual_run(
                 BLOCKED_DRAFT_UPLOAD_ADAPTER, "a draft with the same title already exists"
             )
         job["state"] = "PREPARED"
+        job["upload_stage"] = "PREPARED"
         cu._save_job(job_path, job)
         target_page = _require_bound_page(binding, selectors)
+        job["upload_stage"] = "FORM_PREPARATION"
         _wait_for_form_ready(target_page, selectors)
         cu._fill_field(target_page, selectors, "title_input", metadata["title"])
         if metadata["description"]:
             cu._fill_field(target_page, selectors, "description_input", metadata["description"])
         file_selection = None
         if not video_reused:
+            job["upload_started_at"] = cu._now()
+            job["upload_stage"] = "VIDEO_SELECTION"
+            cu._save_job(job_path, job)
             file_selection = _select_video_file_once(target_page, selectors, str(final_mp4))
         job["file_selection"] = file_selection
+        job["upload_stage"] = "WAITING_FOR_VIDEO_READY"
+        cu._save_job(job_path, job)
         cu._wait_upload_ready(
             target_page, selectors,
             timeout_seconds=int(config.get("upload_timeout_seconds", 1800)),
@@ -578,6 +641,7 @@ def upload_micro_visual_run(
         # a Page here; just resolve a fresh Locator within the same Page.
         target_page = _require_bound_page(binding, selectors)
         job["state"] = "UPLOADING"
+        job["upload_stage"] = "SAVE_READINESS"
         cu._save_job(job_path, job)
         _assert_save_button_ready(target_page, selectors, metadata["title"])
         cu._click_draft_save_by_browser_mouse_once(
@@ -591,6 +655,8 @@ def upload_micro_visual_run(
             before_snapshot=before,
             description=metadata["description"],
         )
+        if len(verified) == 1 and metadata["title"] not in verified[0]:
+            verified = []
         cu._finalize_draft_verification(
             job,
             job_path,
@@ -606,6 +672,7 @@ def upload_micro_visual_run(
             or not isinstance(draft, dict)
             or str(draft.get("title") or "") != metadata["title"]
             or not str(draft.get("row_text") or "").strip()
+            or metadata["title"] not in str(draft.get("row_text") or "")
         ):
             raise MicroVisualUploadError(
                 FAILED_DRAFT_SAVE, f"draft not confirmed for this job: state={state}"
@@ -620,10 +687,13 @@ def upload_micro_visual_run(
             "browser_lifecycle": lifecycle,
         }
     except cu.UploadUnknownError as exc:
+        _persist_upload_failure(job, job_path, exc, force_unknown=True)
         raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
-    except MicroVisualUploadError:
+    except MicroVisualUploadError as exc:
+        _persist_upload_failure(job, job_path, exc)
         raise
     except Exception as exc:  # noqa: BLE001 - fail closed
+        _persist_upload_failure(job, job_path, exc)
         raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
     finally:
         playwright.stop()

@@ -1,0 +1,165 @@
+"""Regression tests for the first-generation root-cause fixes."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from wechat_video.micro_visual_flow_result import (
+    RESULT_LOCATED, RESULT_NOT_LOCATED, RESULT_TILE_SELECTOR,
+    classify_states, locate_generation_result,
+)
+from wechat_video.micro_visual_plan import (
+    MicroVisualPlanError, build_micro_visual_spec, build_visual_prompt,
+)
+
+HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+CONFIG = {
+    "model": "Omni 1.2 Flash", "duration_seconds": 15, "aspect_ratio": "9:16",
+    "resolution": "720p", "output_count": 1,
+}
+
+
+def _evidence(sentence: str, domain: str = "A") -> dict[str, Any]:
+    return {
+        "article_id": f"ART-{domain}",
+        "source_article_sha256": "abc123" * 10,
+        "selected_sentence": sentence,
+        "selected_text_source": "speech_units[3].spoken_text",
+        "selected_sentence_sha256": f"sha-{domain}",
+        "han_characters": len(HAN.findall(sentence)),
+        "claim_ids": ["C1", "C2"],
+        "source_excerpt_references": [
+            {"claim_id": "C1", "source_excerpt": "原文证据句子EXCERPT-A"},
+            {"claim_id": "C2", "source_excerpt": "另一条原文证据EXCERPT-B"},
+        ],
+        "source_excerpt": "原文证据句子EXCERPT-A",
+        "article_title": "论文标题不应进入画面",
+        "core_thesis": "核心论点不应进入画面",
+    }
+
+
+@pytest.mark.parametrize("sentence", [
+    "复合胶束在乳液界面横向铺展，再聚合，得到约4纳米厚的蜂窝状纳米片。",
+    "颗粒在清液中缓慢漂移并沿边界形成薄膜。",
+    "液滴在多孔薄膜表面铺展并形成开放孔道。",
+])
+def test_flow_prompt_never_contains_the_selected_title(sentence: str) -> None:
+    spec = build_micro_visual_spec(_evidence(sentence), CONFIG)
+    assert sentence not in spec["final_prompt"]
+    assert HAN.search(spec["final_prompt"]) is None
+
+
+def test_evidence_metadata_never_enters_flow_prompt() -> None:
+    ev = _evidence("液滴在多孔薄膜表面铺展并形成开放孔道。")
+    spec = build_micro_visual_spec(ev, CONFIG)
+    for leaked in (
+        ev["article_id"], ev["source_article_sha256"], ev["source_excerpt"],
+        ev["article_title"], ev["core_thesis"], *ev["claim_ids"],
+    ):
+        assert leaked not in spec["final_prompt"]
+    assert spec["evidence_metadata"]["claim_ids"] == ["C1", "C2"]
+    assert spec["evidence_metadata"]["selected_text_source"] == "speech_units[3].spoken_text"
+
+
+def test_visual_prompt_is_english_only_and_has_no_display_text() -> None:
+    visual = build_visual_prompt(CONFIG)
+    assert HAN.search(visual) is None
+    assert "DISPLAY_TEXT_START" not in visual
+
+
+def test_incomplete_config_fails_closed() -> None:
+    with pytest.raises(MicroVisualPlanError):
+        build_micro_visual_spec(_evidence("液滴缓慢铺展。"), {})
+
+
+def test_different_domains_follow_same_rules() -> None:
+    first = build_micro_visual_spec(_evidence("颗粒在界面聚集。", "A"), CONFIG)
+    second = build_micro_visual_spec(_evidence("液滴在表面铺展。", "B"), CONFIG)
+    assert first["visual_prompt"] == second["visual_prompt"]
+    assert first["prompt_builder_sha256"] == second["prompt_builder_sha256"]
+    assert first["final_prompt"] == second["final_prompt"]
+
+
+class _FakeLocator:
+    def __init__(self, count: int, visible: bool = True, download_items: int = 1):
+        self.count_value = count
+        self.visible = visible
+        self.download_items = download_items
+        self.hovered = False
+        self.clicked = 0
+
+    def locator(self, selector: str):
+        assert selector == RESULT_TILE_SELECTOR
+        return _FakeTile(self)
+
+    def wait_for_timeout(self, ms: int) -> None:
+        return None
+
+    def get_by_role(self, role: str, name: str):
+        assert role == "menuitem" and name == "Download"
+        return _FakeMenu(self.download_items)
+
+
+class _FakeTile:
+    def __init__(self, owner: _FakeLocator):
+        self.owner = owner
+        self.count_ = owner.count_value
+
+    def count(self) -> int:
+        return self.count_
+
+    @property
+    def first(self) -> "_FakeTile":
+        return self
+
+    def hover(self, timeout: int | None = None) -> None:
+        self.owner.hovered = True
+
+    def locator(self, selector: str):
+        return _FakeMenuButton(self.owner)
+
+
+class _FakeMenuButton:
+    def __init__(self, owner: _FakeLocator):
+        self.owner = owner
+
+    def count(self) -> int:
+        return 1
+
+    @property
+    def first(self) -> "_FakeMenuButton":
+        return self
+
+    def is_visible(self) -> bool:
+        return self.owner.visible
+
+    def click(self, timeout: int | None = None) -> None:
+        self.owner.clicked += 1
+
+
+class _FakeMenu:
+    def __init__(self, count: int):
+        self.count_value = count
+
+    def count(self) -> int:
+        return self.count_value
+
+
+def test_result_locator_uses_aria_tile_and_download_menu() -> None:
+    page = _FakeLocator(1)
+    located = locate_generation_result(page, {}, timeout_seconds=1)  # type: ignore[arg-type]
+    assert located["state"] == RESULT_LOCATED
+    assert page.hovered and page.clicked == 1
+    assert locate_generation_result(_FakeLocator(0), {}, timeout_seconds=1)["state"] == RESULT_NOT_LOCATED  # type: ignore[arg-type]
+
+
+def test_lifecycle_states_are_independent() -> None:
+    states = classify_states(submitted=True, generation_evidence=True,
+                             downloaded=False, draft_saved=False)
+    assert states["flow_submission_state"] == "SUBMITTED"
+    assert states["flow_generation_state"] == "GENERATED_WITH_EVIDENCE"
+    assert states["download_state"] == "DOWNLOAD_FAILED"
+    assert states["draft_state"] == "NOT_SAVED"
