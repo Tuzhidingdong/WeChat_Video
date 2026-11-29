@@ -86,8 +86,8 @@ def _job_dirs(root: Path) -> dict[str, Path]:
 
     A copied plan by itself is not enough to declare a folder harmless. Only a
     folder with multiple explicit acceptance-report markers is excluded; any
-    other malformed or identity-mismatched folder remains a candidate and will
-    block classification rather than silently disappear.
+    other malformed or identity-mismatched folder remains a candidate and is
+    quarantined rather than silently disappearing.
     """
     outputs = root / "outputs"
     found: dict[str, Path] = {}
@@ -221,7 +221,10 @@ def classify_jobs(root: Path) -> Decision:
         required = ["flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
         missing = [name for name in required if not (job_dir / name).is_file()]
         if missing:
-            quarantine(job_id, record, f"missing required artifacts: {missing}")
+            reason = f"missing required artifacts: {missing}"
+            if record.get("flow_submitted") is True:
+                reason += "; flow_submitted=true, historical result is uncertain; never Generate this job again"
+            quarantine(job_id, record, reason)
             continue
         try:
             binding = json.loads((job_dir / "visual_theme_binding.json").read_text(encoding="utf-8"))
