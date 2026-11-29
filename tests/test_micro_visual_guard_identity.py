@@ -213,11 +213,23 @@ def test_guard_identity_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     _setup(tmp_path, pending=pending, event=event, submitted=submitted)
     _patch(monkeypatch)
     calls: dict[str, Any] = {}
-    with pytest.raises(Exception):
-        unified.run_unified(tmp_path, deps=_deps(tmp_path, calls))
+
+    def new_run(_root: Path, *, deps: dict[str, Any], run_id: str) -> dict[str, Any]:
+        # This stub represents an independent new Job. Never execute the real
+        # generation pipeline while testing malformed historical evidence.
+        calls["new_run"] = run_id
+        return {"state": "NEW_JOB_STUB", "job_id": "independent-new-job", "run_id": run_id}
+
+    result = unified.run_unified(
+        tmp_path, deps={**_deps(tmp_path, calls), "new_run": new_run}
+    )
+    assert result["unified_mode"] == "new", case
+    assert result["unified_job_id"] == "independent-new-job", case
+    assert calls.get("new_run"), case
+    quarantined = result["unified_quarantined_jobs"]
+    assert [item["job_id"] for item in quarantined] == [JOB], case
     assert calls.get("generate", 0) == 0, case
     assert "upload" not in calls, case
-
 
 def test_valid_pending_and_event_resume_without_generate(tmp_path: Path,
                                                         monkeypatch: pytest.MonkeyPatch) -> None:
