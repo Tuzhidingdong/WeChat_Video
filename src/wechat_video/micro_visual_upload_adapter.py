@@ -546,15 +546,14 @@ def upload_micro_visual_run(
     }
     cu._save_job(job_path, job)
     metadata_path = run_dir / "channels_draft.json"
-    cu._write_json_atomic(metadata_path, metadata)
-
     uploader_override = None
-    try:
-        uploader_override = load_flow_config(root).get("_uploader_config_override")
-    except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
-        uploader_override = None
     lifecycle = None
     try:
+        cu._write_json_atomic(metadata_path, metadata)
+        try:
+            uploader_override = load_flow_config(root).get("_uploader_config_override")
+        except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
+            uploader_override = None
         if restart_browser:
             lifecycle = restart_upload_browser(root, config, uploader_override)
 

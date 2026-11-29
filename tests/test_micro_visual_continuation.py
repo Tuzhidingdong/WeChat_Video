@@ -94,7 +94,10 @@ def _deps(tmp: Path) -> dict[str, Any]:
         calls["upload"] = evidence
         return {
             "state": "DRAFT_SAVED", "title": evidence["draft_title"],
-            "verified_draft": {"title": evidence["draft_title"], "row_text": "草稿 2026-11-28"},
+            "verified_draft": {
+                "title": evidence["draft_title"],
+                "row_text": evidence["draft_title"] + " 草稿 2026-11-28",
+            },
         }
 
     return {
@@ -167,6 +170,7 @@ def test_happy_path_reaches_draft_saved(tmp_path: Path, monkeypatch: pytest.Monk
     result = cont.continue_micro_visual_run(tmp_path, JOB, deps=deps)
     assert result["state"] == "DRAFT_SAVED"
     assert result["verified_draft"]["title"] == "胶束在界面横向铺展"
+    assert deps["_calls"]["upload"]["selected_sentence"] == "胶束在界面横向铺展"
     assert deps["_calls"]["prompt"].strip() == PROMPT.strip()
     d = tmp_path / "outputs" / JOB
     assert (d / "flow_generation_report.json").is_file()
