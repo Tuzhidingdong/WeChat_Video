@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "flow_url": "https://labs.google/flow",
+  "edge_profile_dir": "runtime/browser/Edge_Flow_Profile",
+  "session_file": "runtime/browser/Edge_Flow_Session.json",
+  "headless": false,
+  "download_root": "runtime/downloads/micro_visual",
+  "stop_before_flow_submit": true,
+  "download_timeout_seconds": 300,
+  "size_stability_seconds": 2,
+  "ui_ready_timeout_seconds": 30,
+  "model": "Omni Flash 1.2",
+  "duration_seconds": 15,
+  "aspect_ratio": "9:16",
+  "resolution": "720p",
+  "output_count": 1,
+  "result_locate_timeout_seconds": 300,
+  "selectors": {
+    "flow_ready": "[role='textbox'][aria-label='What do you want to create?']",
+    "prompt_input": "[role='textbox'][aria-label='What do you want to create?']",
+    "settings_trigger": "button[aria-label='Settings trigger']",
+    "model_trigger": "button[aria-label='Select model family']",
+    "video_toggle": "button[role='radio']:has-text('Video')",
+    "aspect_9_16": "button[role='radio']:has-text('9:16')",
+    "duration_slider": "input[aria-label='Length']",
+    "generate_button": "button[aria-label='Start generation']",
+    "task_status_region": "",
+    "download_button": ""
+  }
+}

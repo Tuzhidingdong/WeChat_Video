@@ -1,0 +1,631 @@
+"""Narrow upload entry for an unmodified Google Flow MP4.
+
+This module deliberately skips ONLY local content/video QA gates. It keeps every
+file-integrity, identity, dedup, duplicate-title, single-save-click and
+post-save draft readback protection from the existing uploader. It never writes
+or fakes any QA report.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from . import channels_uploader as cu
+from .channels_metadata import validate_channels_metadata
+from .micro_visual_browser import load_flow_config
+from .micro_visual_upload_browser import (
+    UploadBrowserLifecycleError, restart_upload_browser,
+)
+
+BLOCKED_DRAFT_UPLOAD_ADAPTER = "BLOCKED_DRAFT_UPLOAD_ADAPTER"
+FAILED_DRAFT_SAVE = "FAILED_DRAFT_SAVE"
+DRAFT_SAVED = "DRAFT_SAVED"
+
+
+class MicroVisualUploadError(RuntimeError):
+    def __init__(self, state: str, message: str):
+        super().__init__(message)
+        self.state = state
+
+
+def verify_uploader_identity(
+    project_root: Path,
+    *,
+    config_override: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Confirm the account on /platform, then verify the create page in the SAME context.
+
+    The create page does not display the account name/ID, so identity evidence
+    must come from the authenticated platform home page of this same session.
+    """
+    root = project_root.resolve()
+    config, _selectors = cu._load_config(root)
+    expected_name = str(config.get("account_name") or "").strip()
+    expected_id = str(config.get("account_id") or "").strip()
+    home_url = str(config.get("platform_url") or "https://channels.weixin.qq.com/platform")
+    create_url = str(config["create_url"])
+    base = {
+        "account_name": expected_name,
+        "account_id": expected_id,
+        "home_url": home_url,
+        "create_url": create_url,
+        "session_pid": None,
+    }
+    if not expected_name or not expected_id:
+        return {**base, "verified": False, "reason": "account_identity_not_configured",
+                "login_required": False}
+
+    session, websocket = cu.ensure_edge_session(
+        root, open_url=home_url, config_override=config_override,
+    )
+    base["session_pid"] = session.get("edge_pid")
+    playwright, browser, context = cu._connect_playwright(websocket)
+    page = None
+
+    def visible_text() -> str:
+        chunks = []
+        for frame in cu._frame_contexts(page):
+            try:
+                chunks.append(str(frame.evaluate(
+                    "() => document.body ? document.body.innerText : ''"
+                ) or ""))
+            except Exception:
+                continue
+        return "\n".join(chunks)
+
+    try:
+        page = context.new_page()
+        page.goto(home_url, wait_until="domcontentloaded", timeout=60_000)
+        wait_seconds = max(2, int(config.get("ui_ready_timeout_seconds", 15)))
+        deadline = time.monotonic() + wait_seconds
+        home_text = ""
+        home_ok = False
+        while time.monotonic() < deadline:
+            current_url = str(getattr(page, "url", "") or "")
+            home_text = visible_text()
+            if (current_url.rstrip("/").endswith("/platform")
+                    and expected_name in home_text and expected_id in home_text):
+                home_ok = True
+                break
+            page.wait_for_timeout(500)
+        if not home_ok:
+            try:
+                login_required = bool(cu._login_required_hint(page))
+            except Exception:
+                login_required = "/login" in str(getattr(page, "url", "") or "")
+            return {
+                **base, "verified": False, "reason": "home_identity_not_confirmed",
+                "login_required": login_required,
+                "page_url": str(getattr(page, "url", "") or ""),
+                "visible_account_name": expected_name in home_text,
+                "visible_account_id": expected_id in home_text,
+            }
+
+        page.goto(create_url, wait_until="domcontentloaded", timeout=60_000)
+        deadline = time.monotonic() + wait_seconds
+        create_ok = False
+        while time.monotonic() < deadline:
+            current_url = str(getattr(page, "url", "") or "")
+            create_text = visible_text()
+            if ("/login" not in current_url
+                    and ("短标题" in create_text or "视频描述" in create_text
+                         or "保存草稿" in create_text)):
+                create_ok = True
+                break
+            page.wait_for_timeout(500)
+        if not create_ok:
+            return {
+                **base, "verified": False, "reason": "create_page_not_ready",
+                "login_required": False,
+                "page_url": str(getattr(page, "url", "") or ""),
+                "identity_source": "platform_home",
+            }
+        return {
+            **base, "verified": True, "reason": "identity_confirmed_on_platform_home",
+            "login_required": False,
+            "page_url": str(getattr(page, "url", "") or ""),
+            "identity_source": "platform_home",
+            "visible_account_name": True, "visible_account_id": True,
+            "create_page_ready": True,
+        }
+    finally:
+        if page is not None:
+            try:
+                page.close()
+            except Exception:
+                pass
+        playwright.stop()
+
+
+def _uploaded_create_page_candidates(
+    context: Any,
+    expected_title: str | None = None,
+) -> list[tuple[Any, list[str]]]:
+    """Find creator pages that positively show an uploaded video.
+
+    Evidence must come from the page content, never from page order or from a
+    globally matched save button. An empty form has no cover preview or video
+    management controls and is therefore excluded.
+    """
+    candidates: list[tuple[Any, list[str]]] = []
+    for page in (getattr(context, "pages", None) or []):
+        if "/post/create" not in str(getattr(page, "url", "") or ""):
+            continue
+        for frame in getattr(page, "frames", []):
+            if "/post/create" not in str(getattr(frame, "url", "") or ""):
+                continue
+            try:
+                info = frame.evaluate(r"""() => ({
+                    text: (document.body?.innerText||''),
+                    videos: document.querySelectorAll('video').length,
+                    titles: [...document.querySelectorAll('input')]
+                      .filter(e => /短标题/.test(e.getAttribute('placeholder')||''))
+                      .map(e => (e.value||'').trim())
+                })""")
+            except Exception:
+                continue
+            text = str(info.get("text") or "")
+            evidence: list[str] = []
+            if "封面预览" in text:
+                evidence.append("cover_preview")
+            if "转发" in text and "评论" in text:
+                evidence.append("video_management")
+            if int(info.get("videos") or 0) > 0:
+                evidence.append("video_element")
+            if not evidence:
+                continue
+            if expected_title and expected_title not in [
+                str(v).strip() for v in (info.get("titles") or [])
+            ]:
+                continue
+            candidates.append((page, evidence))
+    return candidates
+
+
+def _find_existing_uploaded_create_page(
+    context: Any,
+    expected_title: str | None = None,
+) -> Any | None:
+    """Return the single creator page holding this job's uploaded video."""
+    candidates = _uploaded_create_page_candidates(context, expected_title)
+    if len(candidates) > 1:
+        evidence = [item[1] for item in candidates]
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            f"ambiguous uploaded create pages: {evidence}; refusing to guess",
+        )
+    return candidates[0][0] if candidates else None
+
+
+def _target_page_is_usable(page: Any, selectors: dict[str, Any]) -> tuple[bool, str]:
+    """Check that the bound Page is still open and still has the creator form."""
+    if page is None:
+        return False, "no target page is bound to this job"
+    try:
+        if bool(page.is_closed()):
+            return False, "target page was closed"
+    except Exception:
+        pass
+    form_path = str(
+        selectors.get("creator_form_frame_path")
+        or "/micro/content/post/create"
+    )
+    try:
+        urls = [str(getattr(frame, "url", "") or "") for frame in page.frames]
+    except Exception as exc:
+        return False, f"cannot inspect target page frames: {exc}"
+    if not any(item.rstrip("/").endswith(form_path.rstrip("/")) for item in urls):
+        return False, "creator form frame is missing from the bound page"
+    return True, ""
+
+
+def _require_bound_page(binding: dict[str, Any], selectors: dict[str, Any]) -> Any:
+    page = binding.get("page")
+    usable, reason = _target_page_is_usable(page, selectors)
+    if not usable:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, f"target page binding is invalid: {reason}"
+        )
+    return page
+
+
+def _bind_upload_page(
+    context: Any,
+    *,
+    source_run_id: str,
+    upload_job_id: str,
+    draft_title: str,
+    lifecycle_restarted: bool,
+    reuse_existing_page: bool,
+    config: dict[str, Any],
+    selectors: dict[str, Any],
+) -> dict[str, Any]:
+    """Create an explicit Page binding for one upload Job.
+
+    The returned dict is the only Page reference used by the rest of the flow.
+    Re-enumeration of ``context.pages`` is deliberately avoided after binding.
+    """
+    page = None
+    origin = "new_page"
+    if reuse_existing_page and not lifecycle_restarted:
+        page = _find_existing_uploaded_create_page(context, draft_title)
+        if page is not None:
+            origin = "reused_uploaded_create_page"
+    popups: list[Any] = []
+    if page is None:
+        page = context.new_page()
+
+        def _capture_popup(candidate: Any) -> None:
+            popups.append(candidate)
+
+        registered = False
+        try:
+            context.on("page", _capture_popup)
+            registered = True
+        except Exception:
+            pass
+        try:
+            cu._open_create_view(page, config, selectors)
+        finally:
+            if registered:
+                try:
+                    context.off("page", _capture_popup)
+                except Exception:
+                    pass
+        origin = "new_create_page"
+        usable, reason = _target_page_is_usable(page, selectors)
+        if not usable:
+            valid_popups = [
+                candidate for candidate in popups
+                if _target_page_is_usable(candidate, selectors)[0]
+            ]
+            if len(valid_popups) == 1:
+                page = valid_popups[0]
+                origin = "captured_creator_popup"
+                usable, reason = True, ""
+            elif len(valid_popups) > 1:
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                    "multiple creator popups were captured; refusing to guess the target page",
+                )
+    usable, reason = _target_page_is_usable(page, selectors)
+    if not usable:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, f"cannot bind target page: {reason}"
+        )
+    return {
+        "source_run_id": source_run_id,
+        "upload_job_id": upload_job_id,
+        "draft_title": draft_title,
+        "page": page,
+        "origin": origin,
+        "upload_complete": False,
+    }
+
+
+def _wait_for_form_ready(page: Any, selectors: dict[str, Any], *, timeout_seconds: float = 25.0) -> None:
+    """Wait for the creator form controls before any field fill (no fixed sleep only)."""
+    deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+    while time.monotonic() < deadline:
+        if cu._visible_element_handle(page, selectors.get("title_input") or []) is not None:
+            return
+        page.wait_for_timeout(500)
+    raise MicroVisualUploadError(
+        BLOCKED_DRAFT_UPLOAD_ADAPTER, "creator form title field never became ready; no save action was taken"
+    )
+
+
+def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
+    """Use a fresh, page-scoped locator and preserve the real disabled checks."""
+    button = cu._draft_save_button_with_info(page, selectors)
+    if button is None:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, f"no visible save button on the target page for {title!r}"
+        )
+    state = dict(button.get("state") or {})
+    reasons: list[str] = []
+    if not button.get("enabled"):
+        reasons.append("not enabled")
+    if state.get("disabled") is not None:
+        reasons.append("disabled attribute")
+    if str(state.get("ariaDisabled") or "").lower() == "true":
+        reasons.append("aria-disabled=true")
+    if "disabled" in str(state.get("className") or "").lower():
+        reasons.append("disabled class")
+    if str(state.get("pointerEvents") or "") == "none":
+        reasons.append("pointer-events:none")
+    if str(state.get("cursor") or "") == "not-allowed":
+        reasons.append("cursor:not-allowed")
+    if reasons:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            f"target page save button is not interactable ({', '.join(reasons)}); no click attempted",
+        )
+
+
+def _select_video_file_once(page: Any, selectors: dict[str, Any], path: str) -> dict[str, Any]:
+    """Use a fresh page-scoped file-input locator; re-locate at most once."""
+    locator = cu._video_file_input_locator(page, selectors)
+    count = locator.count()
+    if count != 1:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, f"expected one video file input, found {count}"
+        )
+    info = locator.first.evaluate(
+        "(el) => ({type:el.type||'', accept:el.getAttribute('accept')||'', "
+        "multiple:el.multiple===true, page:location.href})"
+    )
+    if str(info.get("type") or "").casefold() != "file":
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "video input is not type=file"
+        )
+    try:
+        locator.set_input_files(path, timeout=30_000)
+        return {"locator_selector": "video_file_input", "matches": count, **info}
+    except Exception as exc:
+        if "detached" not in str(exc).casefold():
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, f"file selection failed: {exc}"
+            ) from exc
+
+    # A detached node may mean an upload already started. Never blindly retry.
+    state = page.evaluate(r"""() => ({
+        text: (document.body?.innerText||''),
+        inputs: [...document.querySelectorAll('input[type=file]')].length
+    })""")
+    text = str(state.get("text") or "")
+    if "封面预览" in text or "视频管理" in text or "上传中" in text:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "file input detached after upload evidence appeared; refusing a second selection",
+        )
+    if int(state.get("inputs") or 0) != 1:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "file input count changed after detach; refusing a second selection",
+        )
+    retry = cu._video_file_input_locator(page, selectors)
+    if retry.count() != 1:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "re-located file input is not unique"
+        )
+    try:
+        retry.set_input_files(path, timeout=30_000)
+    except Exception as exc:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, f"controlled file re-selection failed: {exc}"
+        ) from exc
+    return {"locator_selector": "video_file_input", "matches": 1, "re_located": True, **info}
+
+
+def _find_existing_draft_page(context: Any) -> Any | None:
+    for page in (getattr(context, "pages", None) or []):
+        if "draftListManager" in str(getattr(page, "url", "") or ""):
+            return page
+    return None
+
+
+def build_micro_visual_metadata(
+    evidence: dict[str, Any],
+    job_id: str,
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    # V3.0.2: the ONLY draft title source is the selected summary sentence.
+    # No channels_title/article_title fallback and no text rewriting.
+    draft = evidence.get("draft_title")
+    if draft is None:
+        draft = evidence.get("selected_sentence")
+    title = str(draft or "").strip()
+    if not title:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "draft_title is missing or empty"
+        )
+    if not 6 <= len(title) <= 16:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "draft_title must be a 6-16 character original summary sentence",
+        )
+    # User-directed final rule: title and description carry the same approved
+    # summary sentence. No rewriting, hashtags, emoji, prefixes or summaries.
+    description = title
+    metadata = {
+        "schema_version": 1,
+        "content_type": "micro_visual",
+        "job_id": job_id,
+        "account_name": str(config.get("account_name") or ""),
+        "title": title,
+        "draft_title": title,
+        "description": description,
+        "source_article_id": str(evidence["article_id"]),
+        "source_article_sha256": str(evidence["source_article_sha256"]),
+        "selected_sentence_sha256": str(evidence["selected_sentence_sha256"]),
+        "selected_title_sha256": str(
+            evidence.get("selected_title_sha256") or evidence["selected_sentence_sha256"]
+        ),
+        "extended_link_required": False,
+        "extended_link": None,
+        "automatic_publication": False,
+    }
+    try:
+        validate_channels_metadata(
+            metadata,
+            min_title_chars=int(config.get("title_min_chars", 6)),
+            max_title_chars=int(config.get("title_max_chars", 16)),
+            max_description_chars=int(config.get("description_max_chars", 1000)),
+            allow_empty_description=True,
+        )
+    except ValueError as exc:
+        raise MicroVisualUploadError(BLOCKED_DRAFT_UPLOAD_ADAPTER, str(exc)) from exc
+    return metadata
+
+
+def upload_micro_visual_run(
+    project_root: Path,
+    run_dir: Path,
+    evidence: dict[str, Any],
+    *,
+    source_run_id: str | None = None,
+    reuse_existing_page: bool = True,
+    restart_browser: bool = True,
+) -> dict[str, Any]:
+    """Save a validated Flow MP4 as a draft and read it back exactly once."""
+    root = project_root.resolve()
+    run_dir = run_dir.resolve()
+    if not run_dir.is_relative_to((root / "outputs").resolve()):
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "upload source must be under project outputs/"
+        )
+    final_mp4 = run_dir / "final.mp4"
+    if not final_mp4.is_file() or final_mp4.stat().st_size < 100_000:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "final.mp4 is missing or unexpectedly small"
+        )
+    job_id = run_dir.name
+    config, selectors = cu._load_config(root)
+    metadata = build_micro_visual_metadata(evidence, job_id, config)
+    if metadata.get("account_name") != config.get("account_name"):
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER, "draft account does not match configuration"
+        )
+
+    identity_key = source_run_id or job_id
+    upload_job_id, attempt = cu._resolve_upload_job_identity(root, config, identity_key)
+    job_path = cu._job_path(root, config, upload_job_id)
+    job: dict[str, Any] = {
+        "schema_version": 1,
+        "job_id": upload_job_id,
+        "upload_attempt": attempt,
+        "source_run_id": identity_key,
+        "logical_job_id": job_id,
+        "content_type": "micro_visual",
+        "state": "CREATED",
+        "title": metadata["title"],
+        "description": metadata["description"],
+        "video_path": str(final_mp4),
+        "video_sha256": cu._sha256(final_mp4),
+        "authorization_basis": "standing_user_instruction_draft_only",
+        "qa_status": "NOT_APPLICABLE_FLOW_ORIGINAL",
+        "automatic_publication": False,
+        "save_click_count": 0,
+        "verified_draft": None,
+        "extended_link_required": False,
+        "extended_link_persistence": {"state": "NOT_REQUIRED", "readback_verified": True},
+    }
+    cu._save_job(job_path, job)
+    metadata_path = run_dir / "channels_draft.json"
+    cu._write_json_atomic(metadata_path, metadata)
+
+    uploader_override = None
+    try:
+        uploader_override = load_flow_config(root).get("_uploader_config_override")
+    except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
+        uploader_override = None
+    lifecycle = None
+    if restart_browser:
+        lifecycle = restart_upload_browser(root, config, uploader_override)
+    websocket_url = (lifecycle or {}).get("websocket")
+    if not websocket_url:
+        session, websocket_url = cu.ensure_edge_session(
+            root,
+            open_url=str(config["create_url"]),
+            config_override=uploader_override,
+        )
+    playwright, browser, context = cu._connect_playwright(websocket_url)
+    try:
+        lifecycle_restarted = bool((lifecycle or {}).get("closed_pids"))
+        binding = _bind_upload_page(
+            context,
+            source_run_id=identity_key,
+            upload_job_id=upload_job_id,
+            draft_title=metadata["title"],
+            lifecycle_restarted=lifecycle_restarted,
+            reuse_existing_page=reuse_existing_page,
+            config=config,
+            selectors=selectors,
+        )
+        create_page = binding["page"]  # never re-enumerated below this point
+        video_reused = binding["origin"] == "reused_uploaded_create_page"
+        job["target_page_binding"] = {
+            key: value for key, value in binding.items() if key != "page"
+        }
+        draft_page = _find_existing_draft_page(context) if (reuse_existing_page and not lifecycle_restarted) else None
+        if draft_page is None:
+            draft_page = context.new_page()
+            cu._open_draft_list_view(draft_page, config, selectors)
+        before = cu._draft_snapshot(draft_page, selectors)
+        if cu._matching_draft_entries(before, metadata["title"], selectors):
+            job["state"] = "BLOCKED_DUPLICATE_TITLE"
+            cu._save_job(job_path, job)
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "a draft with the same title already exists"
+            )
+        job["state"] = "PREPARED"
+        cu._save_job(job_path, job)
+        target_page = _require_bound_page(binding, selectors)
+        _wait_for_form_ready(target_page, selectors)
+        cu._fill_field(target_page, selectors, "title_input", metadata["title"])
+        if metadata["description"]:
+            cu._fill_field(target_page, selectors, "description_input", metadata["description"])
+        file_selection = None
+        if not video_reused:
+            file_selection = _select_video_file_once(target_page, selectors, str(final_mp4))
+        job["file_selection"] = file_selection
+        cu._wait_upload_ready(
+            target_page, selectors,
+            timeout_seconds=int(config.get("upload_timeout_seconds", 1800)),
+        )
+        binding["upload_complete"] = True
+        # DOM re-renders invalidate Locators, not the bound Page. Never re-select
+        # a Page here; just resolve a fresh Locator within the same Page.
+        target_page = _require_bound_page(binding, selectors)
+        job["state"] = "UPLOADING"
+        cu._save_job(job_path, job)
+        _assert_save_button_ready(target_page, selectors, metadata["title"])
+        cu._click_draft_save_by_browser_mouse_once(
+            target_page, selectors, job, job_path, expected_page=target_page
+        )
+        after, verified, history, elapsed = cu._verify_new_draft_after_save(
+            draft_page,
+            config,
+            selectors,
+            title=metadata["title"],
+            before_snapshot=before,
+            description=metadata["description"],
+        )
+        cu._finalize_draft_verification(
+            job,
+            job_path,
+            after=after,
+            verified=verified,
+            verification_history=history,
+            title=metadata["title"],
+        )
+        state = str(job.get("state") or "")
+        draft = job.get("verified_draft")
+        if (
+            state != DRAFT_SAVED
+            or not isinstance(draft, dict)
+            or str(draft.get("title") or "") != metadata["title"]
+            or not str(draft.get("row_text") or "").strip()
+        ):
+            raise MicroVisualUploadError(
+                FAILED_DRAFT_SAVE, f"draft not confirmed for this job: state={state}"
+            )
+        return {
+            "state": DRAFT_SAVED,
+            "job_id": upload_job_id,
+            "verified_draft": draft,
+            "video_sha256": job["video_sha256"],
+            "title": metadata["title"],
+            "video_reused_from_existing_page": video_reused,
+            "browser_lifecycle": lifecycle,
+        }
+    except cu.UploadUnknownError as exc:
+        raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+    except MicroVisualUploadError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+    finally:
+        playwright.stop()
