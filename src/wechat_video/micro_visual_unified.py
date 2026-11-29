@@ -1,9 +1,10 @@
 """One BAT entry: resume a safe unfinished Micro Visual job or start a full new one."""
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -17,6 +18,8 @@ from .micro_visual_pipeline import run_literature_micro_visual
 
 LEDGER_PATH = "runtime/micro_visual_jobs.jsonl"
 JOB_MARKER = "micro_visual_plan.json"
+HISTORY_POLICY_PATH = "runtime/micro_visual_history_policy.json"
+HISTORY_POLICY_SCHEMA = 1
 # States where a real job directory exists and downstream work can safely resume.
 RESUMABLE_STATES = {
     "STOPPED_BEFORE_FLOW_SUBMIT", "FAILED", "FLOW_SUBMISSION_UNKNOWN",
@@ -116,6 +119,84 @@ def _job_dirs(root: Path) -> dict[str, Path]:
     return found
 
 
+def _load_history_policy(root: Path) -> dict[str, Any]:
+    """Load the one-time pre-existing-history baseline, if initialized."""
+    path = root / HISTORY_POLICY_PATH
+    if not path.is_file():
+        return {"schema_version": HISTORY_POLICY_SCHEMA, "ignored_job_ids": []}
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise UnifiedDecisionError(f"history policy is unreadable: {exc}") from exc
+    ids = policy.get("ignored_job_ids") if isinstance(policy, dict) else None
+    if (
+        policy.get("schema_version") != HISTORY_POLICY_SCHEMA
+        or policy.get("policy") != "ignore_preexisting_history"
+        or not isinstance(ids, list)
+        or any(not isinstance(item, str) or not item.strip() for item in ids)
+        or len(ids) != len(set(ids))
+    ):
+        raise UnifiedDecisionError("history policy has an invalid schema or ignored_job_ids")
+    return policy
+
+
+def initialize_history_policy(root: Path) -> dict[str, Any]:
+    """Freeze all currently known jobs as ignored history without deleting them.
+
+    This is an explicit, idempotent one-time migration. A pre-existing policy is
+    never overwritten, and corrupt ledger data prevents initialization.
+    """
+    root = root.resolve()
+    path = root / HISTORY_POLICY_PATH
+    if path.is_file():
+        return _load_history_policy(root)
+
+    ledger_path = root / LEDGER_PATH
+    ledger_bytes = ledger_path.read_bytes() if ledger_path.is_file() else b""
+    ledger, corrupted = _read_ledger(root)
+    if corrupted:
+        raise UnifiedDecisionError(
+            "cannot initialize history baseline while ledger is corrupt: "
+            + "; ".join(corrupted)
+        )
+    dirs = _job_dirs(root)
+    ignored_job_ids = sorted(set(ledger) | set(dirs))
+    directory_manifest = "\\n".join(sorted(dirs)).encode("utf-8")
+    policy = {
+        "schema_version": HISTORY_POLICY_SCHEMA,
+        "policy": "ignore_preexisting_history",
+        "initialized_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "ignored_job_ids": ignored_job_ids,
+        "ignored_job_count": len(ignored_job_ids),
+        "ledger_sha256": hashlib.sha256(ledger_bytes).hexdigest(),
+        "job_directory_names_sha256": hashlib.sha256(directory_manifest).hexdigest(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(policy, ensure_ascii=False, indent=2) + "\\n"
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+    except FileExistsError:
+        # Another initializer won the race. Never overwrite its frozen baseline.
+        return _load_history_policy(root)
+    return policy
+
+
+def _created_at_timestamp(record: dict[str, Any]) -> float | None:
+    """Parse the ledger's authoritative creation time for deterministic recency."""
+    raw = record.get("created_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        value = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).timestamp()
+
+
 def _has_verified_draft(record: dict[str, Any] | None) -> bool:
     """A persisted, read-back verified draft is terminal evidence."""
     if not isinstance(record, dict):
@@ -139,11 +220,13 @@ def classify_jobs(root: Path) -> Decision:
     root = root.resolve()
     ledger, corrupted = _read_ledger(root)
     dirs = _job_dirs(root)
+    history_policy = _load_history_policy(root)
+    ignored_history = sorted(set(history_policy.get("ignored_job_ids") or []))
     if corrupted:
         raise UnifiedDecisionError("; ".join(corrupted))
 
-    resumable: list[str] = []
-    blocked: list[str] = []
+    resumable: list[tuple[str, dict[str, Any]]] = []
+    blocked: list[tuple[str, dict[str, Any]]] = []
     completed: list[str] = []
     quarantined: list[dict[str, Any]] = []
 
@@ -177,7 +260,7 @@ def classify_jobs(root: Path) -> Decision:
             "reason": reason,
         })
 
-    for job_id in sorted(set(ledger) | set(dirs)):
+    for job_id in sorted((set(ledger) | set(dirs)) - set(ignored_history)):
         record = ledger.get(job_id)
         job_dir = dirs.get(job_id)
         state = str((record or {}).get("draft_state") or "")
@@ -276,7 +359,7 @@ def classify_jobs(root: Path) -> Decision:
                 )
                 continue
             # A valid event is the only path to continuation after submission.
-            resumable.append(job_id)
+            resumable.append((job_id, record))
         elif record.get("flow_submitted") is True:
             quarantine(
                 job_id, record,
@@ -284,7 +367,7 @@ def classify_jobs(root: Path) -> Decision:
                 classification="SUBMITTED_WITHOUT_VERIFIED_CONTINUATION",
             )
         elif state in MANUAL_BLOCK_STATES:
-            blocked.append(job_id)
+            blocked.append((job_id, record))
         elif state in RESUMABLE_STATES:
             # Only an explicit pre-submit stop, or a pre-submit failure state
             # with an explicit False flag, may continue toward Generate. States
@@ -297,7 +380,7 @@ def classify_jobs(root: Path) -> Decision:
                 )
             )
             if safe_pre_submit:
-                resumable.append(job_id)
+                resumable.append((job_id, record))
             else:
                 quarantine(
                     job_id, record,
@@ -307,42 +390,90 @@ def classify_jobs(root: Path) -> Decision:
         else:
             quarantine(job_id, record, f"unknown job state {state!r}")
 
-    if len(resumable) > 1 or len(blocked) > 1 or (resumable and blocked):
-        raise UnifiedDecisionError(
-            "unclear which job to continue; resumable=" + ",".join(resumable)
-            + " blocked=" + ",".join(blocked)
-        )
-    quarantine_evidence = {"quarantined_jobs": quarantined}
-    if blocked:
-        job_id = blocked[0]
+    # Prefer the most recent safely actionable historical job. Never guess when
+    # multiple candidates have missing or colliding ledger timestamps.
+    candidates: list[tuple[str, str, dict[str, Any]]] = [
+        (job_id, "resume", record) for job_id, record in resumable
+    ] + [
+        (job_id, "blocked", record) for job_id, record in blocked
+    ]
+    superseded_job_ids: list[str] = []
+    selected: tuple[str, str, dict[str, Any]] | None = None
+    if len(candidates) == 1:
+        selected = candidates[0]
+    elif len(candidates) > 1:
+        dated: list[tuple[float, str, str, dict[str, Any]]] = []
+        missing_dates: list[str] = []
+        for job_id, action, record in candidates:
+            timestamp = _created_at_timestamp(record)
+            if timestamp is None:
+                missing_dates.append(job_id)
+            else:
+                dated.append((timestamp, job_id, action, record))
+        if missing_dates:
+            raise UnifiedDecisionError(
+                "cannot determine most recent unfinished job; missing/invalid created_at for "
+                + ",".join(sorted(missing_dates))
+            )
+        dated.sort(key=lambda item: item[0])
+        if len({item[0] for item in dated}) != len(dated):
+            collisions = [
+                item[1] for item in dated
+                if sum(other[0] == item[0] for other in dated) > 1
+            ]
+            raise UnifiedDecisionError(
+                "cannot determine most recent unfinished job; created_at collision for "
+                + ",".join(sorted(set(collisions)))
+            )
+        latest = dated[-1]
+        selected = (latest[1], latest[2], latest[3])
+        superseded_job_ids = [item[1] for item in dated[:-1]]
+
+    quarantine_evidence = {
+        "quarantined_jobs": quarantined,
+        "ignored_history_job_ids": ignored_history,
+        "superseded_job_ids": superseded_job_ids,
+    }
+    if selected and selected[1] == "blocked":
+        job_id, _action, record = selected
         return Decision(
             "blocked", job_id,
-            f"job {job_id} needs manual clearance before continuation",
+            f"most recent unfinished job {job_id} needs manual clearance before continuation",
             {
                 "job_id": job_id,
-                "state": str(ledger[job_id].get("draft_state") or ""),
+                "state": str(record.get("draft_state") or ""),
                 **quarantine_evidence,
             },
         )
-    if resumable:
-        job_id = resumable[0]
+    if selected and selected[1] == "resume":
+        job_id, _action, record = selected
         reason = "one safe unfinished job found"
+        if len(candidates) > 1:
+            reason = (
+                f"selected most recent safe unfinished job {job_id}; "
+                f"{len(superseded_job_ids)} older unfinished job(s) superseded for automatic selection"
+            )
         if quarantined:
             reason += f"; {len(quarantined)} uncertain historical job(s) isolated"
+        if ignored_history:
+            reason += f"; {len(ignored_history)} pre-policy historical job(s) ignored"
         return Decision("resume", job_id, reason, {
             "job_id": job_id,
-            "state": str(ledger[job_id].get("draft_state") or ""),
-            "flow_submitted": ledger[job_id].get("flow_submitted"),
+            "state": str(record.get("draft_state") or ""),
+            "flow_submitted": record.get("flow_submitted"),
             **quarantine_evidence,
         })
 
     reason = "no safe unfinished job; starting a full new production run"
     if quarantined:
         reason += f"; {len(quarantined)} uncertain historical job(s) isolated without modifying their evidence"
+    if ignored_history:
+        reason += f"; {len(ignored_history)} pre-policy historical job(s) ignored without deleting their files"
     return Decision("new", None, reason, {
         "completed_jobs": completed,
         **quarantine_evidence,
     })
+
 
 def run_unified(
     project_root: Path,
@@ -355,6 +486,8 @@ def run_unified(
     overrides = dict(deps or {})
     generated_run_id: str | None = None
     quarantined_jobs = list(decision.evidence.get("quarantined_jobs") or [])
+    ignored_history_job_ids = list(decision.evidence.get("ignored_history_job_ids") or [])
+    superseded_job_ids = list(decision.evidence.get("superseded_job_ids") or [])
     if decision.action == "blocked":
         return {
             "state": "FAILED", "automatic_publication": False,
@@ -362,6 +495,8 @@ def run_unified(
             "unified_mode": "blocked", "unified_reason": decision.reason,
             "unified_job_id": decision.job_id,
             "unified_quarantined_jobs": quarantined_jobs,
+            "unified_ignored_history_job_ids": ignored_history_job_ids,
+            "unified_superseded_job_ids": superseded_job_ids,
         }
     if decision.action == "resume":
         resume_override = overrides.get("resume")
@@ -395,4 +530,6 @@ def run_unified(
     ) if decision.action != "new" else result.get("job_id")
     result["unified_run_id"] = result.get("run_id") or generated_run_id
     result["unified_quarantined_jobs"] = quarantined_jobs
+    result["unified_ignored_history_job_ids"] = ignored_history_job_ids
+    result["unified_superseded_job_ids"] = superseded_job_ids
     return result
