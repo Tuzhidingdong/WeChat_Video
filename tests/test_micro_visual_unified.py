@@ -235,7 +235,7 @@ def test_copied_report_folder_cannot_satisfy_real_job_ledger(tmp_path: Path) -> 
     assert item["classification"] == "JOB_STATE_UNKNOWN"
 
 
-def test_pre_job_state_with_flow_submitted_true_still_blocks(tmp_path: Path) -> None:
+def test_pre_job_state_with_flow_submitted_true_is_quarantined(tmp_path: Path) -> None:
     ledger = tmp_path / unified.LEDGER_PATH
     ledger.parent.mkdir(parents=True, exist_ok=True)
     ledger.write_text(json.dumps({
@@ -290,7 +290,7 @@ def test_incomplete_job_is_quarantined_without_mutating_it_or_blocking_new_run(
     item = decision.evidence["quarantined_jobs"][0]
     assert item["job_id"] == "broken"
     assert item["flow_submitted"] is None
-    assert "identity invalid" in item["reason"]
+    assert "matching production job directory" in item["reason"]
 
     def new_run(_root: Path, *, deps: dict[str, Any], run_id: str) -> dict[str, Any]:
         return {"state": "NEW_RUN", "job_id": "fresh-job", "run_id": run_id}
@@ -331,7 +331,7 @@ def test_prior_flow_submitted_true_cannot_be_erased_by_later_false_ledger_row(
             "draft_state": "FAILED",
             "flow_submitted": False,
             "error": "later diagnostic row",
-        }) + "\\n")
+        }) + "\n")
 
     decision = unified.classify_jobs(tmp_path)
     assert decision.action == "new"
