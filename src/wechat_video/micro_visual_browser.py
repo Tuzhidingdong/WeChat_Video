@@ -321,10 +321,17 @@ class FlowBrowserController:
             if editor is not None:
                 return "editor", editor, None
 
-            for page in pages:
-                current_url = str(getattr(page, "url", "") or "")
-                if "/project/" in current_url:
-                    return "project", page, None
+            project_pages = [
+                page for page in pages
+                if "/project/" in str(getattr(page, "url", "") or "")
+            ]
+            if len(project_pages) == 1:
+                return "project", project_pages[0], None
+            if len(project_pages) > 1:
+                raise MicroVisualBrowserError(
+                    "FAILED",
+                    f"multiple Flow project pages are open ({len(project_pages)}); refusing to choose one",
+                )
 
             project_links: list[tuple[Any, str]] = []
             for page in pages:

@@ -231,6 +231,24 @@ def test_flow_controller_waits_for_delayed_project_list_dom(
         assert page.url.endswith("/project/new-project-id")
 
 
+def test_flow_controller_refuses_to_choose_between_multiple_open_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _FlowHomePage()
+    first.url = "https://flow.google.com/project/project-one"
+    second = _FlowHomePage()
+    second.url = "https://flow.google.com/project/project-two"
+    context = _Context(first)
+    context.pages.append(second)
+    monkeypatch.setattr(flow.cu, "_connect_playwright", lambda _ws: (_Playwright(), object(), context))
+
+    with pytest.raises(flow.MicroVisualBrowserError, match="multiple Flow project pages"):
+        with flow.FlowBrowserController("ws://test", _flow_config(tmp_path)):
+            pytest.fail("ambiguous project tabs must fail closed before selecting a prompt target")
+    assert first.new_project_clicks == 0
+    assert second.new_project_clicks == 0
+
+
 def test_flow_controller_reports_missing_new_project_action_without_generating(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
