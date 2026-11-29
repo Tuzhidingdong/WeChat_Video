@@ -1,0 +1,187 @@
+=== STATE ===
+browser_cleanup=[{"label": "flow", "pid": null, "closed": false, "reason": "reused_or_unchanged_session"}, {"label": "uploader", "pid": 20220, "closed": false, "reason": "reused_or_unchanged_session"}]
+draft_title=null
+exit_code=2
+message="[统一入口:new] 未找到合格文章或来源校验失败，流程停止；未回退使用旧文章。 决策原因：no safe unfinished job; starting a full new production run"
+run_id="mv-20261129224514-7d351d53"
+state="BLOCKED_ARTICLE_SOURCE"
+success=false
+unified_ignored_history_job_ids=[]
+unified_job_id=null
+unified_mode="new"
+unified_quarantined_jobs=[]
+unified_reason="no safe unfinished job; starting a full new production run"
+unified_superseded_job_ids=[]
+verified_draft=null
+
+=== LEDGER / DEDUP / POLICY ===
+runtime/micro_visual_jobs.jsonl exists=True sha=29856342833f03a595d43e073e91bf3ec865aa199bba1f494b64ba0c7a1f5850 size=196
+  {"job_id": "ARTICLE_SOURCE", "created_at": "2026-11-29T22:47:12", "draft_state": "BLOCKED_ARTICLE_SOURCE", "error": "planner output rejected: B06 quote is not an exact excerpt from article.md."}
+runtime/micro_visual_dedup.jsonl exists=False sha=None size=None
+runtime/micro_visual_history_policy.json exists=False sha=None size=None
+
+=== MARKERS / DOWNLOAD / DRAFT ===
+flow_submission_pending.json count=0 []
+flow_generation_event.json count=0 []
+download_root_files=0
+
+=== RECENT ARTIFACTS (this run) ===
+runtime/edge-profile/BrowserMetrics/BrowserMetrics-6B0C3A5E-C40.pma size=4194304 sha=1dd8431a2a8f4b1e9c9add750e654f328635b0b10d978537a332e8e09a03434c
+runtime/edge-profile/BrowserMetrics-spare.pma size=4194304 sha=bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8
+runtime/edge-profile/component_crx_cache/00af3f07b5abb71f6d30337e1eef62fa280f06ef19485c0cf6b72171f92ccc0a size=1093663 sha=00af3f07b5abb71f6d30337e1eef62fa280f06ef19485c0cf6b72171f92ccc0a
+runtime/edge-profile/component_crx_cache/04d08a9ba4638a74a4790a4d1e8e1dfc8f8e3570a933c48eb082012ef7421246 size=240081 sha=04d08a9ba4638a74a4790a4d1e8e1dfc8f8e3570a933c48eb082012ef7421246
+runtime/edge-profile/component_crx_cache/07e0ad6da3d30a27962c6e09da9798ba1745856eaad71a036e2f639e93ea0b27 size=891200 sha=07e0ad6da3d30a27962c6e09da9798ba1745856eaad71a036e2f639e93ea0b27
+runtime/edge-profile/component_crx_cache/1e1174204f8a0a13de2e224a1be882d2724a6fd13ba18a895fd5098fd5552460 size=77845 sha=1e1174204f8a0a13de2e224a1be882d2724a6fd13ba18a895fd5098fd5552460
+runtime/edge-profile/component_crx_cache/3be8833643b10f2f99c4ca7ba5916e82bdc1c115d148f4ee0e09c01a79f7a558 size=348865 sha=3be8833643b10f2f99c4ca7ba5916e82bdc1c115d148f4ee0e09c01a79f7a558
+runtime/edge-profile/component_crx_cache/5a8a5a5d1f948d724847c005c9875507c34e5b76e73192fc1f2d22605fd69bd7 size=555926 sha=5a8a5a5d1f948d724847c005c9875507c34e5b76e73192fc1f2d22605fd69bd7
+runtime/edge-profile/component_crx_cache/7822e4838f023d1ec22a573b21a377708d726da87e3d0a91dc0bfabc063fd9a8 size=113178 sha=7822e4838f023d1ec22a573b21a377708d726da87e3d0a91dc0bfabc063fd9a8
+runtime/edge-profile/component_crx_cache/88b0da4fb4867197d1069c5fb32c9a8fe1515a6d0f3ee1c5f25115646f7e98c3 size=142853 sha=88b0da4fb4867197d1069c5fb32c9a8fe1515a6d0f3ee1c5f25115646f7e98c3
+runtime/edge-profile/component_crx_cache/8d3db5ddf4bd3cfca1863869fc72b1d7365604f046a8bd90518f5a40716d1da9 size=76174 sha=8d3db5ddf4bd3cfca1863869fc72b1d7365604f046a8bd90518f5a40716d1da9
+runtime/edge-profile/component_crx_cache/96b9640eef0668f4d266932438731ee473f9c1186e1c64440512025567be62b7 size=67965 sha=96b9640eef0668f4d266932438731ee473f9c1186e1c64440512025567be62b7
+runtime/edge-profile/component_crx_cache/a81d1959892ae4180554347df1b97834abba2e1a5e6b9aeba000ecea26eabecc size=975576 sha=a81d1959892ae4180554347df1b97834abba2e1a5e6b9aeba000ecea26eabecc
+runtime/edge-profile/component_crx_cache/cdff9e6a793fd77b105ed2ef1bf1788c1820af7d6f283202385434487672be8f size=779662 sha=cdff9e6a793fd77b105ed2ef1bf1788c1820af7d6f283202385434487672be8f
+runtime/edge-profile/component_crx_cache/metadata.json size=3036 sha=a3642a5d2e62958737ae80fc86bfe87d5326b4b16a9389278a80d2158a3c7ba0
+runtime/edge-profile/Crashpad/settings.dat size=288 sha=0a3325a2f939cee2472fb2d7226a724b25b935efcebb025e77c89658f1e859d1
+runtime/edge-profile/Default/AutofillAiModelCache/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/AutofillStrikeDatabase/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Blueprints/blueprint_presence_index.json size=24 sha=06398f1f11c73e23cc922fcc1fe2922a03ce60754a692c226cf9d1b1daed2739
+runtime/edge-profile/Default/BookmarkMergedSurfaceOrdering size=6 sha=4489f9e3e454748b3521eb214e0a5694d562cff3d9ff511cb456953c8f534c00
+runtime/edge-profile/Default/BudgetDatabase/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Cache/Cache_Data/data_0 size=45056 sha=None
+runtime/edge-profile/Default/Cache/Cache_Data/data_1 size=270336 sha=None
+runtime/edge-profile/Default/Cache/Cache_Data/data_2 size=1056768 sha=None
+runtime/edge-profile/Default/Cache/Cache_Data/data_3 size=4202496 sha=None
+runtime/edge-profile/Default/Cache/Cache_Data/f_00003c size=22057 sha=4efbd058372045e86e0934b19fe5174a0df8942b0bce3962edeee74a80e28f77
+runtime/edge-profile/Default/Cache/Cache_Data/f_00003d size=224744 sha=9de966e43f074b07adc3a6f7b4978ced720fd96fdeab41722d53aaac1ab4b590
+runtime/edge-profile/Default/Cache/Cache_Data/f_00003e size=38958 sha=0b395d2924d9fb0609c77b38b16c66dce063ba441698db31a39b1ab5b5adb27b
+runtime/edge-profile/Default/Cache/Cache_Data/f_00003f size=125826 sha=34986e10b260a1aac35db9a93a43d239760872df0d024bd683f10613ef8ca9e0
+runtime/edge-profile/Default/Cache/Cache_Data/f_000040 size=25685 sha=513545a72aaf08d491bd5194445a051d60c81837d8feee3862aa73a8d98b1759
+runtime/edge-profile/Default/Cache/Cache_Data/f_000041 size=299551 sha=cfa1cc4796e4b1e3c86658a2ee53bc556df329daa5e4fd2357782af7a69aab26
+runtime/edge-profile/Default/Cache/Cache_Data/f_000042 size=142836 sha=14ec53c14573eaf729e3909c193385142cdb0f1d37321e6a74af1978ed19db5b
+runtime/edge-profile/Default/Cache/Cache_Data/f_000043 size=173822 sha=597bd075550ba3d35fc2c5d8bbd84f7ccd948e2d67e5afc8f94708b58a166484
+runtime/edge-profile/Default/Cache/Cache_Data/f_000044 size=17212 sha=0e25b26c90aea0b570b2a214191488c544b85002223ca70a50619835bfcfc486
+runtime/edge-profile/Default/Cache/Cache_Data/f_000045 size=20053 sha=a3f6f515df069b743190d43620c86b99319d2e8a66fbc2d49c2372aed0c3637c
+runtime/edge-profile/Default/Cache/Cache_Data/f_000046 size=40588 sha=7ca3ad630b7320c7193cd1ca9f3fcdbc460d2c4fd71ac2202598772ce13c84f7
+runtime/edge-profile/Default/Cache/Cache_Data/f_000047 size=48429 sha=47a78e6bfdaa2189bf8fea3e70d5377e1859ece891d81b2b162ed569aa50a3f0
+runtime/edge-profile/Default/Cache/Cache_Data/f_000048 size=80375 sha=b92cb118fede5374979bb89f77a39478015d15ba991544a6ea387ed991ba267d
+runtime/edge-profile/Default/Cache/Cache_Data/f_000049 size=32965 sha=74cea8bc01427495f5f582247c3d8ab5c752c42cbfbb4cbe2655224ba1a9dfc7
+runtime/edge-profile/Default/Cache/No_Vary_Search/journal.baj size=4 sha=9c169428d852e25bd59b27652ed533d2a1f09f96e4c329fa5e06f47e16731543
+runtime/edge-profile/Default/ClientCertificates/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Code Cache/js/index-dir/the-real-index size=1440 sha=d69f7f4af9170e4b01af19a9581983323837ced091ad8c5c52b7d24584727138
+runtime/edge-profile/Default/commerce_subscription_db/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/DawnGraphiteCache/data_1 size=270336 sha=None
+runtime/edge-profile/Default/DawnWebGPUCache/data_1 size=270336 sha=None
+runtime/edge-profile/Default/DIPS-wal size=16512 sha=10aeb287bb69707bfac62371034fd6aba0bc96e63a319ca623fadf9bc67847ac
+runtime/edge-profile/Default/discount_infos_db/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/discounts_db/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/DualEngine/SiteList-Consumer.json size=694910 sha=6ebc3956f87de5f8d34cc6de60b561bb884af68ba69815a1ca641d7d5b8bad4c
+runtime/edge-profile/Default/EdgeCoupons/coupons_data.db/000003.log size=4607 sha=391b9030f344d62ee81d14efa3c69c2817cde7e81d46eb03c6cfb638e1920c5a
+runtime/edge-profile/Default/EdgeCoupons/coupons_data.db/LOG size=424 sha=00260aa275bf409053fdc79dd36e7b6e3077edf4e6e8eb07e9f98e92e667df67
+runtime/edge-profile/Default/EdgeJourneys/EdgeJourneys.db size=16384 sha=2b5cb2f718f7fb095a6f44746a09ec5b5ef084a8397eabe00e0e8d3c16c08f72
+runtime/edge-profile/Default/EdgeJourneys/EdgeJourneys.db-wal size=196928 sha=c16fd7a349084fcc670d789324cf3d3f31b25551656fe3064bc4b538613899d3
+runtime/edge-profile/Default/EdgePushStorageWithConnectTokenAndKey/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/EdgePushStorageWithConnectTokenAndKey/LOG.old size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/EdgeSessions/SessionRestoreLog size=2481 sha=7b097875a6bb4c3f6a22267884e6dcd28e0a14969e9997d445c6a93e081f84e5
+runtime/edge-profile/Default/EntityExtraction/domains_config.json size=131562 sha=03456c653a7230cac3b19ceaae57e47eaecdf35d7f39855bcebc409d9b9710b7
+runtime/edge-profile/Default/Extension Rules/000003.log size=285 sha=fff9c841af450dfefe7f284f645d4a26b048e6bd5709ad766b308172bc260a53
+runtime/edge-profile/Default/Extension Rules/LOG size=400 sha=9e03af99e32f83560e4b5afeede05c60b9f54d0ec1fd5504deab4dd14704c7bf
+runtime/edge-profile/Default/Extension Scripts/000003.log size=285 sha=fff9c841af450dfefe7f284f645d4a26b048e6bd5709ad766b308172bc260a53
+runtime/edge-profile/Default/Extension Scripts/LOG size=404 sha=5408264f68c42d06a06fc9fc3ebe54d45383a180804dd3e28532d44d46235136
+runtime/edge-profile/Default/Extension State/000003.log size=570 sha=99def1b557f19f04c1affc6f247d0451f33fc10ec42e73792223c3215ac98be6
+runtime/edge-profile/Default/Extension State/LOG size=400 sha=221b8741c33f4f0fe2df439d420b9ab8061ec7fb7dd0e5f5047d489cccfabbaa
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/_locales/zh_CN/messages.json size=725 sha=2514d6cf234c67ad3867939e4682482665e9610d4520ad60bb93a409d7eb728e
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/_locales/zh_TW/messages.json size=725 sha=1bafa8b667a62445afc5544323cb56d9a065cad61d6bddf3fc0bf2a5ade2459b
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/icon/logo-16.png size=476 sha=478eb2825f8e28922817d6198fa8efe72c705783a5513b63f26ea7204d3a834f
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/icon/logo-32.png size=830 sha=5af04c1ef87de39fcee983fcb43daa70bc0bfba0e03e75835794324eca07f402
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/icon/logo-48.png size=1223 sha=3f5e313bc8accd94018996ebb829ae60385792999270701b4895fb60ee3da35a
+runtime/edge-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/4.1.8_0/manifest.json size=4941 sha=43f5a715e65566677ac0f3ab8d264412c7474577b743103782bc3d0d96b4ef65
+runtime/edge-profile/Default/Favicons size=20480 sha=11e0437a02751c9b72dcd61b28f87d1de4491711f0d5b12cca7c92bcd5f1678c
+runtime/edge-profile/Default/Favicons-journal size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/favorites_diagnostic.log size=2354 sha=36fdee03bc59e2d6fbfe4edf960f7e87971a068cc921d839f9b4c41abd05d801
+runtime/edge-profile/Default/Feature Engagement Tracker/AvailabilityDB/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Feature Engagement Tracker/EventDB/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/GPUCache/data_1 size=270336 sha=None
+runtime/edge-profile/Default/History size=258048 sha=d52ef80a56ac7bde243c43cea1774407b99d101609f7189737cbf1b4feaac622
+runtime/edge-profile/Default/History-journal size=8720 sha=010a650dafe5951551ec199ae336721bd3dc2df519b22db84e0ecd5de63d34d6
+runtime/edge-profile/Default/HubApps size=106271 sha=1d6930f07ee7d43c6f5b2d47d7db9ceae4be4aa1864f3b3e1cfb0688776d829b
+runtime/edge-profile/Default/IntentRerankConfig.json size=858 sha=9c94d1adaeb22a2ef5e0c2e0aca83d81cd5d7328987ec72df959c3e77546e260
+runtime/edge-profile/Default/JumpListIconsRecentClosed/350574b0-680b-446e-a8de-1b913d645415.tmp size=26054 sha=aa3a1964ebb4abf372e33e43288955b9ebd85d8a6f37fba9cd62a4f034247929
+runtime/edge-profile/Default/JumpListIconsRecentClosed/9c2cd8a5-6ef3-4e21-a38a-9f59d3f38d19.tmp size=26054 sha=aa3a1964ebb4abf372e33e43288955b9ebd85d8a6f37fba9cd62a4f034247929
+runtime/edge-profile/Default/JumpListIconsRecentClosed/fb21ee1a-9f7d-4de6-be11-7906172b9a94.tmp size=26054 sha=aa3a1964ebb4abf372e33e43288955b9ebd85d8a6f37fba9cd62a4f034247929
+runtime/edge-profile/Default/JumpListIconsTopSites/2bbe7eed-7fb9-4aaf-9c22-c39530002206.tmp size=26054 sha=aa3a1964ebb4abf372e33e43288955b9ebd85d8a6f37fba9cd62a4f034247929
+runtime/edge-profile/Default/load_statistics.db-shm size=32768 sha=15c787b7bfdcab584b8938d3685255585c85d1d76437b1bf9aa82ee7d4b98dc2
+runtime/edge-profile/Default/load_statistics.db-wal size=115392 sha=6b7fc60b09e3097228c592d5ac6448cab0d4ff02e1f670b6f254308ac58f7ba5
+runtime/edge-profile/Default/Local Storage/leveldb/000003.log size=4846 sha=ee12b1096a9a8b1519dea74659c4c242f415c494b134da28a0b9f1a17b283882
+runtime/edge-profile/Default/Local Storage/leveldb/LOG size=412 sha=7963cecc291b1920a7af875044277d2be7c40093dce76b58d0beb8628995861a
+runtime/edge-profile/Default/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Network/Cookies size=20480 sha=None
+runtime/edge-profile/Default/Network/Cookies-journal size=0 sha=None
+runtime/edge-profile/Default/Network/Network Persistent State size=2907 sha=47e2563493338dd451db595784c92ca5efc37f05bea57c8b6cc9fb57e3a90e86
+runtime/edge-profile/Default/Network/SCT Auditing Pending Reports size=2 sha=4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945
+runtime/edge-profile/Default/Network/Sdch Dictionaries size=40 sha=6028bd681dbf11a0a58dde8a0cd884115c04caa59d080ba51bde1b086ce0079d
+runtime/edge-profile/Default/Network Action Predictor size=53248 sha=7d415c428cb52d712bd4852ffa6e5daaaaa2ae512a87fc9cde446b8e24ab8a7d
+runtime/edge-profile/Default/Network Action Predictor-journal size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/optimization_guide_hint_cache_store/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/parcel_tracking_db/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/PersistentOriginTrials/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Preferences size=14935 sha=1b9847e1b4e5651c0286c45f0032fad66a40725c4399486787dc167a3264cdf8
+runtime/edge-profile/Default/Secure Preferences size=145055 sha=646b87fec7982035cd4dc56ce37c1007852493a34e9153ab637b052b34dd34de
+runtime/edge-profile/Default/Segmentation Platform/SegmentInfoDB/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Segmentation Platform/SignalDB/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Segmentation Platform/SignalStorageConfigDB/LOG size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Service Worker/Database/LOG size=416 sha=3f4baebce4dbd5e17566f866459079224605e77e895145ae2ecb0136f9721c45
+runtime/edge-profile/Default/Session Storage/000003.log size=423 sha=c913b39460ea6af93648ed8e6ed99c58dd8a4bb5e3fb92e8e9477fd13774223d
+runtime/edge-profile/Default/Session Storage/CURRENT size=16 sha=0f1bad70c7bd1e0a69562853ec529355462fcd0423263a3d39d6d0d70b780443
+runtime/edge-profile/Default/Session Storage/LOCK size=0 sha=None
+runtime/edge-profile/Default/Session Storage/LOG size=359 sha=851ecb9b22ce59680e740760a2b8b7eb2c54173fd33ac0433874afc8ea4dbc0a
+runtime/edge-profile/Default/Session Storage/MANIFEST-000001 size=41 sha=f9d31b278e215eb0d0e9cd709edfa037e828f36214ab7906f612160fead4b2b4
+runtime/edge-profile/Default/Sessions/Session_13440437088781137 size=8642 sha=None
+runtime/edge-profile/Default/Sessions/Tabs_13440437088906016 size=17230 sha=None
+runtime/edge-profile/Default/Sessions_Encrypted/Session_13440437088782096 size=10160 sha=None
+runtime/edge-profile/Default/Sessions_Encrypted/Tabs_13440437088906710 size=17824 sha=None
+runtime/edge-profile/Default/settings_diagnostic.log size=117405 sha=b3a28b731b5dfd5e7380a81aef9042575b8b29581d78b92eb6a482578622b840
+runtime/edge-profile/Default/shared_proto_db/000003.log size=15689 sha=ac10722da0741199f4b6e4945c16d04e0517f288bd5219752009a2db501b7779
+runtime/edge-profile/Default/shared_proto_db/LOG size=400 sha=c7ac35b0dc98d341fa6324dc7318ed7da559ce162ffd582337be22558988a1ac
+runtime/edge-profile/Default/shared_proto_db/metadata/000003.log size=1084 sha=48a2cbb0ddd6fb7827780e7dc51614a950d3d5f2d0ede1349a8e01c6ed3cecaf
+runtime/edge-profile/Default/shared_proto_db/metadata/LOG size=418 sha=d0383478a21f2b1ebff51e3eab6782f7c875127fd94e8375f85da901198634a9
+runtime/edge-profile/Default/Site Characteristics Database/LOG size=428 sha=3c6039253c76c93f6b1009ec4feebc348d3e31061b8f3f8a4aca006917d8d87e
+runtime/edge-profile/Default/Sync Data/LevelDB/000003.log size=156 sha=676ebfb7345588d8a40bfb800d65745eb014991152e516af0d90aa84ed81de7f
+runtime/edge-profile/Default/Sync Data/LevelDB/LOG size=404 sha=8062651f5d39bea60e410a055fd185ae42c0d17be2cdb4136591a21a8bcd91d1
+runtime/edge-profile/Default/Sync Data/Logs/sync_diagnostic.log size=4884 sha=ad9836dd23522f78e0c11894a9866dfd642fbbcfc5e71ce1a626d7300c231b16
+runtime/edge-profile/Default/Top Sites size=20480 sha=b7d82b14283ff2a40d2f40f11b670a215f5208539f8955c0774db366d66698ad
+runtime/edge-profile/Default/Top Sites-journal size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Web Data size=233472 sha=85cf1141508c90deeb94a4337d31071fa9a7d25bf0a46435094669bd4cb477f1
+runtime/edge-profile/Default/Web Data-journal size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/WebStorage/QuotaManager size=40960 sha=fde7db3465fadbe604d909c0a1483f39fd56e0c75710afa965df51d56d78cdbf
+runtime/edge-profile/Default/WebStorage/QuotaManager-journal size=0 sha=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+runtime/edge-profile/Default/Workspaces/Logs/Workspaces Diagnostic Log size=139 sha=b896d56876ff22fd45fb8c392e18efa9493afbdb53057cbe17f5cd967f4eda0e
+runtime/edge-profile/extensions_crx_cache/a6d147fe68769ac1fa0b4d46e9476ce079e0a413c4361a6700a022524e370bab size=5388146 sha=a6d147fe68769ac1fa0b4d46e9476ce079e0a413c4361a6700a022524e370bab
+runtime/edge-profile/extensions_crx_cache/metadata.json size=124 sha=3e8bdf4b6d7c0b5d426dc2d89ee5fbb18c991f7a34740c59258a08a66a89b212
+runtime/edge-profile/GrShaderCache/data_0 size=45056 sha=None
+runtime/edge-profile/GrShaderCache/data_1 size=270336 sha=None
+runtime/edge-profile/GrShaderCache/data_3 size=4202496 sha=None
+runtime/edge-profile/Last Browser size=120 sha=9c70f766d3b84fc2bb298efa37cc9191f28bec336329cc11468cfadbc3b137f4
+runtime/edge-profile/Last Version size=13 sha=3d331fd4cbf23990beb351655bad39f7985be8046be1b3ea1bbfdae9185578cd
+runtime/edge-profile/Local State size=20960 sha=26ec1621c0cc0b95a38fb626d6a3f5fd34d7308a8413a7fbf27253a2a6d11db0
+runtime/edge-profile/lockfile size=0 sha=None
+runtime/edge-profile/ShaderCache/data_1 size=270336 sha=None
+runtime/edge-profile/Variations size=86 sha=f7b24f2eb3d5eb0550527490395d2f61c3d2fe74bb9cb345197dad81b58b5fed
+runtime/edge_session.json size=661 sha=0ffd002c669c0453f60524319dba08a75669b110c382252da2ca105dca4f7341
+runtime/micro_visual_browser_cleanup.jsonl size=229 sha=0429d210f43d8db374a44a67df36bf4b375dc8876bfa248d724f3a6299eea123
+runtime/micro_visual_jobs.jsonl size=196 sha=29856342833f03a595d43e073e91bf3ec865aa199bba1f494b64ba0c7a1f5850
+runtime/micro_visual_last_status.json size=919 sha=724c751948691c957034ffc6af4290d2e0018a41a90dc4ef0c50a9be9fecd8df
+runtime/upstream_article_packages/100000884_0/20261124T145207-d1e7fee3/article.json size=2910 sha=bdabb4b4f52ca5fc73eccbd613f602f9c51a972486b43e1dd3110ea1572017c9
+runtime/upstream_article_packages/100000884_0/20261124T145207-d1e7fee3/article.md size=14404 sha=0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2
+runtime/upstream_article_packages/100000884_0/20261124T145207-d1e7fee3/images.json size=6305 sha=15537bd84a345ee9fcac6c70354b9454b7d7d73539c12af90107763867213743
+
+=== PROCESS / CDP AFTER ===
+UPLOADER=ALIVE
+  CDP=Edg/158.0.4370.45
+FLOW=ALIVE
+  CDP=Edg/158.0.4370.45
+PROXY=ALIVE
+
+=== GIT ===
+ISO_HEAD=489e38febd4ff8aae7c53dbbac4d2050574a34e3
+ISO_STATUS=M config/channels_upload.json
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status=37
