@@ -84,6 +84,7 @@ def validate_channels_metadata(
     min_title_chars: int = 6,
     max_title_chars: int = 16,
     max_description_chars: int = 1000,
+    allow_empty_description: bool = False,
 ) -> None:
     title = str(metadata.get("title") or "").strip()
     description = str(metadata.get("description") or "").strip()
@@ -94,7 +95,7 @@ def validate_channels_metadata(
             f"Channels short title must contain {min_title_chars}–{max_title_chars} characters; "
             f"got {len(title)}."
         )
-    if not description:
+    if not description and not allow_empty_description:
         raise ValueError("Channels draft description is empty.")
     if len(description) > max_description_chars:
         raise ValueError(

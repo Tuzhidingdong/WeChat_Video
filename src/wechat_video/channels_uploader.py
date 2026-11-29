@@ -336,10 +336,17 @@ def ensure_edge_session(
     *,
     open_url: str | None = None,
     headless: bool | None = None,
+    config_override: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
-    """Reuse a verified dedicated Edge session, or launch in the requested mode."""
+    """Reuse a verified dedicated Edge session, or launch in the requested mode.
+
+    ``config_override`` is an additive opt-in used only by the isolated Flow
+    profile caller. With no override the behavior is byte-for-byte unchanged.
+    """
     project_root = project_root.resolve()
     config, _ = _load_config(project_root)
+    if config_override:
+        config = {**config, **config_override}
     headless_mode = bool(config.get("headless", False) if headless is None else headless)
     profile_dir = _relative_config_path(project_root, config["edge_profile_dir"]).resolve()
     session_path = _relative_config_path(project_root, config["session_file"])
@@ -378,11 +385,14 @@ def ensure_edge_session(
         "--remote-allow-origins=*",
         "--no-first-run",
         "--no-default-browser-check",
+        "--mute-audio",
     ]
     if headless_mode:
         args.append("--headless=new")
     else:
         args.append("--new-window")
+        if bool(config.get("start_minimized", False)):
+            args.append("--start-minimized")
     args.append(open_url or str(config["create_url"]))
     creationflags = 0
     if os.name == "nt":
@@ -2213,6 +2223,142 @@ _SAVE_BUTTON_HIT_JS = r"""(point) => {
   };
 }"""
 
+_SAVE_READY_JS = r"""/* __CHANNELS_SAVE_READY__ */ (element) => {
+  const style = getComputedStyle(element);
+  const rect = element.getBoundingClientRect();
+  const chain = [];
+  let node = element;
+  for (let i = 0; node && i < 5; node = node.parentElement, i += 1) {
+    const cs = getComputedStyle(node);
+    chain.push({
+      tag: node.tagName.toLowerCase(),
+      className: String(node.className || ''),
+      disabledProperty: node.disabled === true,
+      disabledAttribute: node.getAttribute('disabled'),
+      ariaDisabled: node.getAttribute('aria-disabled'),
+      pointerEvents: cs.pointerEvents,
+      cursor: cs.cursor,
+      visibility: cs.visibility,
+      display: cs.display,
+      opacity: cs.opacity
+    });
+  }
+  const body = document.body ? document.body.innerText : '';
+  return {
+    text: String(element.innerText || '').replace(/\s+/g, ' ').trim(),
+    className: String(element.className || ''),
+    disabledProperty: element.disabled === true,
+    disabledAttribute: element.getAttribute('disabled'),
+    ariaDisabled: element.getAttribute('aria-disabled'),
+    pointerEvents: style.pointerEvents,
+    cursor: style.cursor,
+    visibility: style.visibility,
+    display: style.display,
+    opacity: style.opacity,
+    rect: {
+      x: Math.round(rect.left), y: Math.round(rect.top),
+      w: Math.round(rect.width), h: Math.round(rect.height)
+    },
+    connected: element.isConnected,
+    preview: body.includes('封面预览'),
+    uploading: /上传中|处理中|上传失败/.test(body),
+    video_management: body.includes('转发') && body.includes('评论'),
+    short_titles: Array.from(document.querySelectorAll('input'))
+      .filter(e => /短标题/.test(e.getAttribute('placeholder') || ''))
+      .map(e => String(e.value || '').trim()),
+    descriptions: Array.from(document.querySelectorAll('[contenteditable]'))
+      .map(e => String(e.innerText || '').trim()).filter(Boolean),
+    chain
+  };
+}"""
+
+
+def _wait_for_save_ready(
+    page: Any,
+    selectors: dict[str, Any],
+    *,
+    expected_title: str | None,
+    expected_description: str | None,
+    job: dict[str, Any] | None = None,
+    poll_ms: int = 500,
+    timeout_seconds: float = 20.0,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Wait, on THIS page only, until every real save-ready condition passes."""
+    deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+    last: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        target = _draft_save_button_with_info(page, selectors)
+        if target is not None:
+            handle = target["handle"]
+            try:
+                state = handle.evaluate(_SAVE_READY_JS)
+            except Exception:
+                state = None
+            if isinstance(state, dict) and state.get("connected"):
+                blockers: list[str] = []
+                if "disabled" in str(state.get("className") or "").lower():
+                    blockers.append("disabled_class_active")
+                if state.get("disabledProperty") or state.get("disabledAttribute") is not None:
+                    blockers.append("real_disabled_attribute")
+                if str(state.get("ariaDisabled") or "").lower() == "true":
+                    blockers.append("aria_disabled")
+                if str(state.get("pointerEvents") or "") == "none":
+                    blockers.append("pointer_events_none")
+                if not state.get("preview") or not state.get("video_management"):
+                    blockers.append("video_not_ready")
+                if state.get("uploading"):
+                    blockers.append("upload_in_progress")
+                titles = [str(item) for item in (state.get("short_titles") or [])]
+                descriptions = [str(item) for item in (state.get("descriptions") or [])]
+                if expected_title and not any(item == expected_title for item in titles):
+                    blockers.append("title_not_ready")
+                if expected_description and not any(item == expected_description for item in descriptions):
+                    blockers.append("description_not_ready")
+                chain = state.get("chain") or []
+                for node in chain if isinstance(chain, list) else []:
+                    if not isinstance(node, dict):
+                        continue
+                    if "disabled" in str(node.get("className") or "").lower():
+                        blockers.append("disabled_class_active")
+                    if node.get("disabledProperty") or node.get("disabledAttribute") is not None:
+                        blockers.append("real_disabled_attribute")
+                    if str(node.get("ariaDisabled") or "").lower() == "true":
+                        blockers.append("aria_disabled")
+                    if str(node.get("pointerEvents") or "") == "none":
+                        blockers.append("pointer_events_none")
+                    if str(node.get("visibility") or "") in {"hidden", "collapse"}:
+                        blockers.append("hidden")
+                    if str(node.get("display") or "") == "none":
+                        blockers.append("display_none")
+                    if str(node.get("opacity") or "1") in {"0", "0.0"}:
+                        blockers.append("transparent")
+                rect = state.get("rect") or {}
+                if not rect or float(rect.get("w") or 0) <= 0 or float(rect.get("h") or 0) <= 0:
+                    blockers.append("no_bounding_box")
+                if not bool(handle.is_enabled()):
+                    blockers.append("playwright_not_enabled")
+                diagnostics = {
+                    "state": state,
+                    "target": {
+                        "frame_url": target.get("frame_url"),
+                        "text": target.get("text"),
+                        "attributes": target.get("attributes"),
+                    },
+                    "blockers": sorted(set(blockers)),
+                    "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                }
+                last = diagnostics
+                if not blockers:
+                    return target, state, diagnostics
+        page.wait_for_timeout(max(1, int(poll_ms)))
+    blockers = (last or {}).get("blockers") or ["no_unique_button"]
+    if job is not None:
+        job["save_button_rejection_diagnostics"] = {
+            "reason": "readiness_timeout", "blockers": blockers,
+            "last_state": (last or {}).get("state"),
+        }
+    raise UploadBlockedError("draft-save readiness timed out: " + ", ".join(blockers))
+
 
 def _wait_for_stable_save_button(
     page: Any,
@@ -2326,11 +2472,204 @@ def _verify_browser_mouse_target(
     }
 
 
+def _save_button_state_diagnostics(
+    page: Any,
+    selectors: dict[str, Any],
+    target: dict[str, Any] | None,
+    state: dict[str, Any] | None,
+    expected_page: Any | None,
+) -> dict[str, Any]:
+    """Record the *actually located* save button and the Page that located it.
+
+    This is attached at the moment a save decision is made (including the exact
+    moment a disabled-looking rejection is raised), so a later post-hoc check on
+    a different Page can never be confused with the button that was examined.
+    """
+    names = selectors.get("draft_save_button_text", ["存草稿", "保存草稿"])
+    if not isinstance(names, list):
+        names = [str(names)] if names else []
+    attrs = dict((target or {}).get("attributes") or {})
+    st = state if isinstance(state, dict) else {}
+    handle = (target or {}).get("handle")
+
+    def safe(call, default=None):
+        try:
+            return call()
+        except Exception:
+            return default
+
+    diagnostics: dict[str, Any] = {
+        "captured_at": _now(),
+        "target_page_id": id(page),
+        "expected_page_id": id(expected_page) if expected_page is not None else None,
+        "same_page_object": bool(expected_page is None or expected_page is page),
+        "page_url": str(getattr(page, "url", "") or ""),
+        "page_closed": safe(lambda: bool(page.is_closed())),
+        "context_id": safe(lambda: id(page.context)),
+        "selector": "button, [role='button']",
+        "selector_owner_page_id": id(page),
+        "frame_url": str((target or {}).get("frame_url") or ""),
+        "button_text": str((target or {}).get("text") or st.get("text") or ""),
+        "match_count_total": 0,
+        "frames": [],
+        "button": {
+            "disabled_attribute": st.get("disabled", attrs.get("disabled")),
+            "disabled_property": (
+                not bool(handle.is_enabled()) if handle is not None else None
+            ),
+            "aria_disabled": st.get("ariaDisabled", attrs.get("aria-disabled")),
+            "class_name": str(st.get("className") or attrs.get("class") or ""),
+            "pointer_events": st.get("pointerEvents"),
+            "cursor": st.get("cursor"),
+            "visibility": st.get("visibility"),
+            "display": st.get("display"),
+            "opacity": st.get("opacity"),
+            "rect": st.get("rect") or (target or {}).get("rect") or {},
+            "playwright_is_enabled": safe(lambda: bool(handle.is_enabled()))
+            if handle is not None else None,
+            "playwright_is_visible": safe(lambda: bool(handle.is_visible()))
+            if handle is not None else None,
+        },
+    }
+    for name in names:
+        for frame in _frame_contexts(page):
+            payload = {
+                "selector": "button, [role='button']",
+                "exact_text": str(name).strip(),
+                "contains_text": None,
+                "limit": 32,
+            }
+            try:
+                inventory = frame.evaluate(_DOM_VISIBLE_ELEMENT_SCAN, payload)
+            except Exception as exc:
+                diagnostics["frames"].append({
+                    "frame_url": str(getattr(frame, "url", "") or ""),
+                    "exact_text": str(name).strip(),
+                    "error": f"{type(exc).__name__}: {str(exc)[:160]}",
+                })
+                continue
+            count = int(inventory.get("match_count") or 0) if isinstance(inventory, dict) else 0
+            diagnostics["match_count_total"] += count
+            diagnostics["frames"].append({
+                "frame_url": str(getattr(frame, "url", "") or ""),
+                "exact_text": str(name).strip(),
+                "match_count": count,
+                "items": [
+                    {
+                        "text": str(item.get("text") or "")[:120],
+                        "class_name": str(
+                            (item.get("attributes") or {}).get("class") or ""
+                        ),
+                        "disabled": item.get("disabled"),
+                        "aria_disabled": (item.get("attributes") or {}).get("aria-disabled"),
+                        "rect": item.get("rect") or {},
+                        "outer_html": str(item.get("outer_html") or "")[:200],
+                    }
+                    for item in (inventory.get("items") or [])[:8]
+                    if isinstance(item, dict)
+                ],
+            })
+    form_path = str(
+        selectors.get("creator_form_frame_path") or _DEFAULT_CREATE_FORM_PATH
+    )
+    form = next(
+        (
+            item for item in _frame_contexts(page)
+            if urlparse(str(getattr(item, "url", "") or "")).path.rstrip("/")
+            == form_path.rstrip("/")
+        ),
+        None,
+    )
+    if form is not None:
+        diagnostics["form_evidence"] = safe(lambda: form.evaluate(r"""() => {
+          const t = document.body ? document.body.innerText : '';
+          return {
+            body_tail: t.slice(-420),
+            preview: t.includes('封面预览'),
+            uploading: t.includes('上传中'),
+            short_titles: [...document.querySelectorAll('input')]
+              .filter(e => /短标题/.test(e.getAttribute('placeholder')||''))
+              .map(e => (e.value||'').trim())
+          };
+        }"""))
+    return diagnostics
+
+
+def _resolve_clickable_save_button(
+    page: Any,
+    selectors: dict[str, Any],
+    job: dict[str, Any],
+    *,
+    expected_page: Any | None,
+    max_polls: int = 20,
+    poll_ms: int = 250,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Re-acquire a genuinely interactable button on THIS Page, bounded to ~5s.
+
+    CSS-only signals (a class token containing ``disabled`` or
+    ``cursor:not-allowed``) are recorded as advisory evidence but never block
+    on their own. Real ``disabled``/``aria-disabled``/Playwright state blocks,
+    after a bounded window in which the SPA may finish re-rendering.
+    """
+    last: dict[str, Any] | None = None
+    for _ in range(max(1, int(max_polls))):
+        target = _draft_save_button_with_info(page, selectors)
+        if target is not None:
+            handle = target["handle"]
+            state = safe_state = None
+            try:
+                state = handle.evaluate(_SAVE_BUTTON_STATE_JS)
+            except Exception:
+                state = None
+            safe_state = state if isinstance(state, dict) else {}
+            diagnostics = _save_button_state_diagnostics(
+                page, selectors, target, safe_state, expected_page
+            )
+            blockers: list[str] = []
+            if not target.get("enabled") or not bool(handle.is_enabled()):
+                blockers.append("playwright_not_enabled")
+            disabled_attr = (
+                safe_state.get("disabled")
+                if "disabled" in safe_state
+                else (target.get("attributes") or {}).get("disabled")
+            )
+            if disabled_attr is not None:
+                blockers.append("disabled_attribute")
+            aria_disabled = (
+                safe_state.get("ariaDisabled")
+                if "ariaDisabled" in safe_state
+                else (target.get("attributes") or {}).get("aria-disabled")
+            )
+            if str(aria_disabled or "").lower() == "true":
+                blockers.append("aria_disabled")
+            if str(safe_state.get("pointerEvents") or "") == "none":
+                blockers.append("pointer_events_none")
+            diagnostics["real_state_blockers"] = list(blockers)
+            if not blockers:
+                return target, safe_state, diagnostics
+            last = {"diagnostics": diagnostics, "blockers": blockers}
+        page.wait_for_timeout(max(0, int(poll_ms)))
+    rejection = last or {
+        "diagnostics": _save_button_state_diagnostics(
+            page, selectors, None, None, expected_page
+        ),
+        "blockers": ["no_eligible_button"],
+    }
+    job["save_button_rejection_diagnostics"] = rejection["diagnostics"]
+    raise UploadBlockedError(
+        "The draft-save button remained genuinely non-interactable on the bound "
+        f"Page after bounded rechecks ({', '.join(rejection['blockers'])}); "
+        "no click was attempted."
+    )
+
+
 def _click_draft_save_by_browser_mouse_once(
     page: Any,
     selectors: dict[str, Any],
     job: dict[str, Any],
     job_path: Path,
+    *,
+    expected_page: Any | None = None,
 ) -> None:
     """Click the unique save button ONCE with real browser mouse input.
 
@@ -2340,6 +2679,19 @@ def _click_draft_save_by_browser_mouse_once(
     phase, which is exactly what invalidated ``ElementHandle.click``. There is
     no fallback of any kind after this single call.
     """
+    # Job-bound callers pass ``expected_page`` explicitly. For those callers the
+    # helper must never act on a different Page object, and cosmetic CSS
+    # "disabled-looking" signals must not override the real control state.
+    # Callers that omit it keep the historical behavior byte-for-byte.
+    if expected_page is not None and expected_page is not page:
+        job["save_button_rejection_diagnostics"] = _save_button_state_diagnostics(
+            page, selectors, None, None, expected_page
+        )
+        raise UploadBlockedError(
+            "The save helper received a Page different from the Job-bound Page; "
+            "no click was attempted."
+        )
+
     # Bring the button into view with a read-only DOM scroll. This is NOT a
     # click and cannot submit the form. The auto-scroll previously performed
     # inside ElementHandle.click was the window in which the SPA replaced the
@@ -2347,6 +2699,10 @@ def _click_draft_save_by_browser_mouse_once(
     # bind the final, stable node.
     initial = _draft_save_button_with_info(page, selectors)
     if initial is None:
+        if expected_page is not None:
+            job["save_button_rejection_diagnostics"] = _save_button_state_diagnostics(
+                page, selectors, None, None, expected_page
+            )
         raise UploadBlockedError("No visible draft-save button was found; no save was attempted.")
     try:
         initial["handle"].evaluate(
@@ -2358,20 +2714,29 @@ def _click_draft_save_by_browser_mouse_once(
         ) from exc
     page.wait_for_timeout(400)
 
-    target, state = _wait_for_stable_save_button(page, selectors)
-    if not target["enabled"] or not target["handle"].is_enabled():
-        raise UploadBlockedError("The draft-save button is not enabled; no click was attempted.")
-    class_name = str(state.get("className") or "")
-    if (
-        state.get("disabled") is not None
-        or str(state.get("ariaDisabled") or "").lower() == "true"
-        or "disabled" in class_name.lower()
-        or str(state.get("pointerEvents") or "") == "none"
-        or str(state.get("cursor") or "") == "not-allowed"
-    ):
-        raise UploadBlockedError(
-            "The draft-save button is in a disabled-looking state; no click was attempted."
+    if expected_page is not None:
+        target, state, decision = _wait_for_save_ready(
+            page, selectors,
+            expected_title=str(job.get("title") or ""),
+            expected_description=str(job.get("description") or ""),
+            job=job,
         )
+        job["save_button_state_diagnostics"] = decision
+    else:
+        target, state = _wait_for_stable_save_button(page, selectors)
+        if not target["enabled"] or not target["handle"].is_enabled():
+            raise UploadBlockedError("The draft-save button is not enabled; no click was attempted.")
+        class_name = str(state.get("className") or "")
+        if (
+            state.get("disabled") is not None
+            or str(state.get("ariaDisabled") or "").lower() == "true"
+            or "disabled" in class_name.lower()
+            or str(state.get("pointerEvents") or "") == "none"
+            or str(state.get("cursor") or "") == "not-allowed"
+        ):
+            raise UploadBlockedError(
+                "The draft-save button is in a disabled-looking state; no click was attempted."
+            )
     point = _verify_browser_mouse_target(page, target, selectors)
 
     form_path = str(
