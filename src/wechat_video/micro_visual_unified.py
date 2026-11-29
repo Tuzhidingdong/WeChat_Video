@@ -57,6 +57,7 @@ def _read_ledger(root: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
     if not path.is_file():
         return {}, []
     latest: dict[str, dict[str, Any]] = {}
+    flow_submitted_seen: set[str] = set()
     corrupted: list[str] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -69,7 +70,14 @@ def _read_ledger(root: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
         if not isinstance(record, dict) or not str(record.get("job_id") or "").strip():
             corrupted.append("ledger record lacks job_id")
             continue
-        latest[str(record["job_id"])] = record
+        job_id = str(record["job_id"])
+        # Submission is a monotonic safety fact. A later retry/error row must
+        # never erase an earlier positive record that Flow was submitted.
+        if record.get("flow_submitted") is True:
+            flow_submitted_seen.add(job_id)
+        latest[job_id] = record
+    for job_id in flow_submitted_seen:
+        latest[job_id]["flow_submitted"] = True
     return latest, corrupted
 
 
@@ -121,31 +129,68 @@ def _has_verified_draft(record: dict[str, Any] | None) -> bool:
 
 
 def classify_jobs(root: Path) -> Decision:
-    """Classify all known jobs. Ambiguity or corruption always fails closed."""
+    """Classify actionable jobs while isolating incomplete historical jobs.
+
+    Quarantined entries are never resumed, uploaded or submitted again. Their
+    evidence remains untouched and is returned to the caller for visibility.
+    Corrupt ledger lines still block globally because their job identities and
+    possible submission state cannot be established.
+    """
     root = root.resolve()
     ledger, corrupted = _read_ledger(root)
     dirs = _job_dirs(root)
     if corrupted:
         raise UnifiedDecisionError("; ".join(corrupted))
-    problems: list[str] = []
+
     resumable: list[str] = []
     blocked: list[str] = []
-    pending_jobs: list[str] = []
     completed: list[str] = []
+    quarantined: list[dict[str, Any]] = []
+
+    def quarantine(
+        job_id: str,
+        record: dict[str, Any] | None,
+        reason: str,
+        *,
+        classification: str | None = None,
+    ) -> None:
+        flow_submitted = (
+            record.get("flow_submitted")
+            if isinstance(record, dict) and "flow_submitted" in record
+            else None
+        )
+        status = classification or (
+            "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
+            if flow_submitted is True
+            else "INCOMPLETE_JOB_EVIDENCE"
+            if flow_submitted is False
+            else "JOB_STATE_UNKNOWN"
+        )
+        quarantined.append({
+            "job_id": job_id,
+            "draft_state": str((record or {}).get("draft_state") or "") or None,
+            # Preserve the tri-state value; None is not interpreted as False.
+            "flow_submitted": flow_submitted,
+            "classification": status,
+            "reason": reason,
+        })
+
     for job_id in sorted(set(ledger) | set(dirs)):
         record = ledger.get(job_id)
         job_dir = dirs.get(job_id)
         state = str((record or {}).get("draft_state") or "")
 
         if job_dir is None:
-            if state in PRE_JOB_STATES and record.get("flow_submitted") is not True:
-                # No production job directory was ever created: this is a
-                # ledger-only upstream failure, not an unfinished video job.
-                continue
             if state in PRE_JOB_STATES:
-                problems.append(f"{job_id}: pre-job state conflicts with flow_submitted=true")
-            else:
-                problems.append(f"{job_id}: ledger record has no job directory")
+                if record.get("flow_submitted") is True:
+                    quarantine(
+                        job_id, record,
+                        "pre-job state conflicts with flow_submitted=true; submission status requires manual investigation",
+                    )
+                # These named upstream-only states have no production job
+                # directory by definition; they are not video jobs.
+                continue
+            quarantine(job_id, record, "ledger record has no matching production job directory")
             continue
 
         # A verified, terminal draft is complete even when its historical job
@@ -153,25 +198,30 @@ def classify_jobs(root: Path) -> Decision:
         if state == "DRAFT_SAVED":
             if _has_verified_draft(record):
                 completed.append(job_id)
-                continue
-            problems.append(f"{job_id}: DRAFT_SAVED without valid verified_draft")
+            else:
+                quarantine(
+                    job_id, record,
+                    "DRAFT_SAVED lacks a valid read-back verified_draft; never upload this job again automatically",
+                    classification="DRAFT_SAVED_UNVERIFIED",
+                )
             continue
 
         if record is None:
-            problems.append(f"{job_id}: job directory has no ledger state")
+            quarantine(job_id, None, "job directory has no ledger state; submission status is unknown")
             continue
+
         try:
             plan = json.loads((job_dir / JOB_MARKER).read_text(encoding="utf-8"))
             if not isinstance(plan, dict) or str(plan.get("job_id") or "").strip() != job_id:
                 raise ValueError("plan job_id does not match directory identity")
         except (OSError, json.JSONDecodeError, ValueError) as exc:
-            problems.append(f"{job_id}: job identity invalid: {exc}")
+            quarantine(job_id, record, f"job identity invalid: {exc}")
             continue
 
         required = ["flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
         missing = [name for name in required if not (job_dir / name).is_file()]
         if missing:
-            problems.append(f"{job_id}: missing required artifacts: {missing}")
+            quarantine(job_id, record, f"missing required artifacts: {missing}")
             continue
         try:
             binding = json.loads((job_dir / "visual_theme_binding.json").read_text(encoding="utf-8"))
@@ -184,55 +234,73 @@ def classify_jobs(root: Path) -> Decision:
                 run_id=str(binding.get("run_id") or ""), prompt=prompt,
             )
         except (OSError, json.JSONDecodeError, FlowGuardError, ValueError) as exc:
-            problems.append(f"{job_id}: submission evidence invalid: {exc}")
+            quarantine(job_id, record, f"submission evidence invalid: {exc}")
             continue
+
         if guard_state == "pending":
-            pending_jobs.append(job_id)
+            quarantine(
+                job_id, record,
+                "FLOW_SUBMISSION_PENDING: a durable pre-Generate marker exists without a verified generation event; do not retry Generate for this job",
+                classification="FLOW_SUBMISSION_PENDING",
+            )
         elif guard_state == "submitted":
             if state == "BLOCKED_UPLOADER_IDENTITY" or record.get("flow_submitted") is not True:
-                problems.append(f"{job_id}: submitted Flow evidence conflicts with ledger state {state!r}")
+                quarantine(
+                    job_id, record,
+                    f"submitted Flow evidence conflicts with ledger state {state!r} or flow_submitted flag",
+                )
                 continue
+            # A valid event is the only path to continuation after submission.
             resumable.append(job_id)
         elif record.get("flow_submitted") is True:
-            problems.append(f"{job_id}: flow_submitted=true without valid generation event")
+            quarantine(
+                job_id, record,
+                "flow_submitted=true without a valid generation event; historical result is uncertain; never Generate this job again",
+                classification="SUBMITTED_WITHOUT_VERIFIED_CONTINUATION",
+            )
         elif state in MANUAL_BLOCK_STATES:
             blocked.append(job_id)
         elif state in RESUMABLE_STATES:
             resumable.append(job_id)
         else:
-            problems.append(f"{job_id}: unknown state {state!r}")
-    if problems:
-        raise UnifiedDecisionError("; ".join(problems))
-    if pending_jobs:
-        if len(pending_jobs) > 1 or resumable or blocked:
-            raise UnifiedDecisionError(
-                "unclear which job to continue; pending=" + ",".join(pending_jobs)
-                + " resumable=" + ",".join(resumable) + " blocked=" + ",".join(blocked)
-            )
-        job_id = pending_jobs[0]
-        return Decision("blocked", job_id,
-                        "FLOW_SUBMISSION_PENDING: Generate may have been accepted; verify manually",
-                        {"job_id": job_id, "state": "FLOW_SUBMISSION_PENDING"})
+            quarantine(job_id, record, f"unknown job state {state!r}")
+
     if len(resumable) > 1 or len(blocked) > 1 or (resumable and blocked):
         raise UnifiedDecisionError(
             "unclear which job to continue; resumable=" + ",".join(resumable)
             + " blocked=" + ",".join(blocked)
         )
+    quarantine_evidence = {"quarantined_jobs": quarantined}
     if blocked:
         job_id = blocked[0]
-        return Decision("blocked", job_id,
-                        f"job {job_id} needs manual clearance before continuation",
-                        {"job_id": job_id, "state": str(ledger[job_id].get("draft_state") or "")})
+        return Decision(
+            "blocked", job_id,
+            f"job {job_id} needs manual clearance before continuation",
+            {
+                "job_id": job_id,
+                "state": str(ledger[job_id].get("draft_state") or ""),
+                **quarantine_evidence,
+            },
+        )
     if resumable:
         job_id = resumable[0]
-        return Decision("resume", job_id, "one safe unfinished job found", {
-            "job_id": job_id, "state": str(ledger[job_id].get("draft_state") or ""),
-            "flow_submitted": bool(ledger[job_id].get("flow_submitted")),
+        reason = "one safe unfinished job found"
+        if quarantined:
+            reason += f"; {len(quarantined)} uncertain historical job(s) isolated"
+        return Decision("resume", job_id, reason, {
+            "job_id": job_id,
+            "state": str(ledger[job_id].get("draft_state") or ""),
+            "flow_submitted": ledger[job_id].get("flow_submitted"),
+            **quarantine_evidence,
         })
-    return Decision("new", None,
-                    "no unfinished job; starting a full new production run",
-                    {"completed_jobs": completed})
 
+    reason = "no safe unfinished job; starting a full new production run"
+    if quarantined:
+        reason += f"; {len(quarantined)} uncertain historical job(s) isolated without modifying their evidence"
+    return Decision("new", None, reason, {
+        "completed_jobs": completed,
+        **quarantine_evidence,
+    })
 
 def run_unified(
     project_root: Path,
@@ -244,12 +312,14 @@ def run_unified(
     decision = classify(root)
     overrides = dict(deps or {})
     generated_run_id: str | None = None
+    quarantined_jobs = list(decision.evidence.get("quarantined_jobs") or [])
     if decision.action == "blocked":
         return {
             "state": "FAILED", "automatic_publication": False,
             "reason": decision.reason,
             "unified_mode": "blocked", "unified_reason": decision.reason,
             "unified_job_id": decision.job_id,
+            "unified_quarantined_jobs": quarantined_jobs,
         }
     if decision.action == "resume":
         resume_override = overrides.get("resume")
@@ -282,4 +352,5 @@ def run_unified(
         result.get("job_id") or decision.job_id
     ) if decision.action != "new" else result.get("job_id")
     result["unified_run_id"] = result.get("run_id") or generated_run_id
+    result["unified_quarantined_jobs"] = quarantined_jobs
     return result
