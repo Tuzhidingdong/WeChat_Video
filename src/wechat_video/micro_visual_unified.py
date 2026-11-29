@@ -129,11 +129,14 @@ def classify_jobs(root: Path) -> Decision:
         state = str((record or {}).get("draft_state") or "")
 
         if job_dir is None:
-            if state in PRE_JOB_STATES:
+            if state in PRE_JOB_STATES and record.get("flow_submitted") is not True:
                 # No production job directory was ever created: this is a
                 # ledger-only upstream failure, not an unfinished video job.
                 continue
-            problems.append(f"{job_id}: ledger record has no job directory")
+            if state in PRE_JOB_STATES:
+                problems.append(f"{job_id}: pre-job state conflicts with flow_submitted=true")
+            else:
+                problems.append(f"{job_id}: ledger record has no job directory")
             continue
 
         # A verified, terminal draft is complete even when its historical job
