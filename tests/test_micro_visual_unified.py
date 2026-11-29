@@ -353,3 +353,24 @@ def test_uncertain_jobs_are_reported_while_verified_drafts_remain_completed(
     assert [item["job_id"] for item in decision.evidence["quarantined_jobs"]] == [
         "unknown-no-event"
     ]
+
+
+
+def test_failed_job_with_missing_submission_flag_is_quarantined_not_resumed(
+        tmp_path: Path) -> None:
+    _job(tmp_path, "failed-unknown", state="FAILED", flow_submitted=None)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "failed-unknown"
+    assert item["flow_submitted"] is None
+    assert item["classification"] == "SUBMISSION_STATUS_UNKNOWN"
+    assert "missing is not False" in item["reason"]
+
+
+def test_failed_job_with_explicit_false_and_no_pending_marker_can_resume(
+        tmp_path: Path) -> None:
+    _job(tmp_path, "failed-before-submit", state="FAILED", flow_submitted=False)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "resume"
+    assert decision.job_id == "failed-before-submit"
