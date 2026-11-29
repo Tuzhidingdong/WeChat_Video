@@ -227,8 +227,12 @@ def test_copied_report_folder_cannot_satisfy_real_job_ledger(tmp_path: Path) -> 
         "draft_state": "STOPPED_BEFORE_FLOW_SUBMIT",
     }) + "\n", encoding="utf-8")
 
-    with pytest.raises(unified.UnifiedDecisionError, match="ledger record has no job directory"):
-        unified.classify_jobs(tmp_path)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    quarantined = decision.evidence["quarantined_jobs"]
+    item = next(x for x in quarantined if x["job_id"] == "20261128_real_preflow_job")
+    assert item["flow_submitted"] is None
+    assert item["classification"] == "JOB_STATE_UNKNOWN"
 
 
 def test_pre_job_state_with_flow_submitted_true_still_blocks(tmp_path: Path) -> None:
@@ -240,8 +244,12 @@ def test_pre_job_state_with_flow_submitted_true_still_blocks(tmp_path: Path) -> 
         "flow_submitted": True,
     }) + "\n", encoding="utf-8")
 
-    with pytest.raises(unified.UnifiedDecisionError, match="pre-job state conflicts"):
-        unified.classify_jobs(tmp_path)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "ARTICLE_SUMMARY_ACCEPTANCE"
+    assert item["flow_submitted"] is True
+    assert item["classification"] == "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
 
 
 def test_unidentified_plan_mismatch_is_not_silently_ignored(tmp_path: Path) -> None:
@@ -249,8 +257,11 @@ def test_unidentified_plan_mismatch_is_not_silently_ignored(tmp_path: Path) -> N
     d.mkdir(parents=True)
     (d / "micro_visual_plan.json").write_text(
         json.dumps({"job_id": "different-job-id"}), encoding="utf-8")
-    with pytest.raises(unified.UnifiedDecisionError, match="no ledger state"):
-        unified.classify_jobs(tmp_path)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "possibly-corrupt-job"
+    assert item["classification"] == "JOB_STATE_UNKNOWN"
 
 
 def test_matching_plan_directory_without_ledger_still_blocks(tmp_path: Path) -> None:
@@ -262,23 +273,45 @@ def test_matching_plan_directory_without_ledger_still_blocks(tmp_path: Path) -> 
     (d / "visual_theme_binding.json").write_text(
         json.dumps({"run_id": "mv-orphan"}), encoding="utf-8")
     (d / "source_evidence.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(unified.UnifiedDecisionError, match="no ledger state"):
-        unified.classify_jobs(tmp_path)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "orphan-production-job"
+    assert "no ledger state" in item["reason"]
 
 
-def test_corrupt_job_stops_instead_of_new_run(tmp_path: Path) -> None:
-    d = _job(tmp_path, "broken", artifacts=False)
-    with pytest.raises(unified.UnifiedDecisionError, match="no job directory"):
-        unified.classify_jobs(tmp_path)
-    with pytest.raises(unified.UnifiedDecisionError):
-        unified.run_unified(tmp_path, deps={
-            "new_run": lambda *_a, **_k: pytest.fail("must not create new job")})
+def test_incomplete_job_is_quarantined_without_mutating_it_or_blocking_new_run(
+        tmp_path: Path) -> None:
+    d = _job(tmp_path, "broken", state="FAILED", flow_submitted=None, artifacts=False)
+    ledger_path = tmp_path / unified.LEDGER_PATH
+    ledger_before = ledger_path.read_bytes()
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "broken"
+    assert item["flow_submitted"] is None
+    assert "identity invalid" in item["reason"]
+
+    def new_run(_root: Path, *, deps: dict[str, Any], run_id: str) -> dict[str, Any]:
+        return {"state": "NEW_RUN", "job_id": "fresh-job", "run_id": run_id}
+
+    result = unified.run_unified(tmp_path, deps={"new_run": new_run})
+    assert result["unified_mode"] == "new"
+    assert result["unified_job_id"] == "fresh-job"
+    assert result["unified_quarantined_jobs"] == decision.evidence["quarantined_jobs"]
+    assert ledger_path.read_bytes() == ledger_before
+    assert (d / "micro_visual_plan.json").exists() is False
 
 
-def test_submitted_without_event_stops(tmp_path: Path) -> None:
+def test_submitted_without_event_is_quarantined_and_never_resumed(tmp_path: Path) -> None:
     _job(tmp_path, "unsafe", state="FAILED", flow_submitted=True)
-    with pytest.raises(unified.UnifiedDecisionError, match="without valid generation event"):
-        unified.classify_jobs(tmp_path)
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "unsafe"
+    assert item["flow_submitted"] is True
+    assert item["classification"] == "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
+    assert "never Generate this job again" in item["reason"]
 
 
 def test_multiple_unfinished_jobs_stop(tmp_path: Path) -> None:
@@ -286,3 +319,37 @@ def test_multiple_unfinished_jobs_stop(tmp_path: Path) -> None:
     _job(tmp_path, "two")
     with pytest.raises(unified.UnifiedDecisionError, match="unclear which job"):
         unified.classify_jobs(tmp_path)
+
+
+def test_prior_flow_submitted_true_cannot_be_erased_by_later_false_ledger_row(
+        tmp_path: Path) -> None:
+    _job(tmp_path, "ever-submitted", state="FAILED", flow_submitted=True, event=False)
+    ledger = tmp_path / unified.LEDGER_PATH
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({
+            "job_id": "ever-submitted",
+            "draft_state": "FAILED",
+            "flow_submitted": False,
+            "error": "later diagnostic row",
+        }) + "\\n")
+
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == "ever-submitted"
+    assert item["flow_submitted"] is True
+    assert item["classification"] == "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
+
+
+def test_uncertain_jobs_are_reported_while_verified_drafts_remain_completed(
+        tmp_path: Path) -> None:
+    _job(tmp_path, "unknown-no-event", state="FAILED", flow_submitted=True, event=False)
+    _job(tmp_path, "verified-draft", state="DRAFT_SAVED",
+         flow_submitted=True, verified=True, event=False)
+
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    assert decision.evidence["completed_jobs"] == ["verified-draft"]
+    assert [item["job_id"] for item in decision.evidence["quarantined_jobs"]] == [
+        "unknown-no-event"
+    ]
