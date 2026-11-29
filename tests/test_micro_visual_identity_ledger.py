@@ -117,9 +117,12 @@ def test_contradictory_identity_block_with_submitted_flow_stops(tmp_path: Path) 
     ledger.write_text(json.dumps({
         "job_id": JOB, "draft_state": "BLOCKED_UPLOADER_IDENTITY", "flow_submitted": True,
     }) + "\n", encoding="utf-8")
-    try:
-        unified.classify_jobs(tmp_path)
-    except unified.UnifiedDecisionError as exc:
-        assert "conflicts" in str(exc)
-    else:
-        raise AssertionError("contradictory state must stop")
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "new"
+    assert decision.job_id is None
+    assert len(decision.evidence["quarantined_jobs"]) == 1
+    item = decision.evidence["quarantined_jobs"][0]
+    assert item["job_id"] == JOB
+    assert item["flow_submitted"] is True
+    assert item["classification"] == "SUBMITTED_WITHOUT_VERIFIED_CONTINUATION"
+    assert "conflicts" in item["reason"]
