@@ -420,7 +420,10 @@ def run_literature_micro_visual(
 
         session, websocket = deps["ensure_session"](root, config)
         with deps["browser"](websocket, config) as controller:
-            identity_capture = deps["flow_capture"](controller.page, run_dir, config, prompt)
+            identity_capture = deps["flow_capture"](
+                controller.page, run_dir, config, prompt,
+                job_id=job_id, run_id=run_id,
+            )
             identity_capture.install()
             # Durable intent BEFORE the Generate click. If the platform accepts
             # the request and this process dies, the next run sees the marker

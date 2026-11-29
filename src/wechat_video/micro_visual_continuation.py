@@ -240,7 +240,10 @@ def continue_micro_visual_run(
         session, websocket = ensure_session(root, config)
         try:
             with browser(websocket, config) as controller:
-                flow_capture = flow_capture_cls(controller.page, run_dir, config, prompt)
+                flow_capture = flow_capture_cls(
+                    controller.page, run_dir, config, prompt,
+                    job_id=job_id, run_id=str(binding["run_id"]),
+                )
                 flow_capture.install()
                 guard_before_submit(
                     run_dir, job_id=job_id, run_id=str(binding["run_id"]), prompt=prompt

@@ -45,37 +45,92 @@ def _prompt_sha(prompt: str) -> str:
     return prompt_sha256(str(prompt).strip())
 
 
-def validate(record: dict[str, Any], *, job_id: str, run_id: str, prompt_sha: str,
-             label: str) -> None:
-    for key, expected in (("job_id", job_id), ("run_id", run_id),
-                          ("flow_prompt_sha256", prompt_sha)):
-        actual = str(record.get(key) or "")
-        if expected and actual and actual != str(expected):
-            raise FlowGuardError(f"{label} {key} mismatch: {actual} != {expected}")
-    if not str(record.get("flow_prompt_sha256") or ""):
-        raise FlowGuardError(f"{label} lacks flow_prompt_sha256")
+def _required(record: dict[str, Any], key: str, label: str) -> str:
+    value = record.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise FlowGuardError(f"{label} {key} is missing or empty")
+    return value.strip()
+
+
+def _expected(name: str, value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise FlowGuardError(f"caller identity {name} is missing; refusing to guard submission")
+    return text
+
+
+def validate_pending(
+    record: dict[str, Any], *, job_id: str, run_id: str, prompt_sha: str
+) -> None:
+    """Every pending field must be present, non-empty and match this job."""
+    expected_job, expected_run, expected_sha = (
+        _expected("job_id", job_id), _expected("run_id", run_id),
+        _expected("flow_prompt_sha256", prompt_sha),
+    )
+    status = _required(record, "status", PENDING_NAME)
+    if status != "PENDING":
+        raise FlowGuardError(f"{PENDING_NAME} status is {status!r}, expected PENDING")
+    actual_job = _required(record, "job_id", PENDING_NAME)
+    actual_run = _required(record, "run_id", PENDING_NAME)
+    frozen_run = _required(record, "frozen_run_id", PENDING_NAME)
+    actual_sha = _required(record, "flow_prompt_sha256", PENDING_NAME)
+    if frozen_run != actual_run:
+        raise FlowGuardError(
+            f"{PENDING_NAME} frozen_run_id mismatch: {frozen_run} != {actual_run}"
+        )
+    if actual_job != expected_job:
+        raise FlowGuardError(f"{PENDING_NAME} job_id mismatch: {actual_job} != {expected_job}")
+    if actual_run != expected_run:
+        raise FlowGuardError(f"{PENDING_NAME} run_id mismatch: {actual_run} != {expected_run}")
+    if actual_sha != expected_sha:
+        raise FlowGuardError(
+            f"{PENDING_NAME} flow_prompt_sha256 mismatch: {actual_sha} != {expected_sha}"
+        )
+
+
+def validate_event(
+    record: dict[str, Any], *, job_id: str, run_id: str, prompt_sha: str
+) -> None:
+    """Required event identity fields must be present, non-empty and match."""
+    expected_job, expected_run, expected_sha = (
+        _expected("job_id", job_id), _expected("run_id", run_id),
+        _expected("flow_prompt_sha256", prompt_sha),
+    )
+    actual_job = _required(record, "job_id", EVENT_NAME)
+    actual_run = _required(record, "run_id", EVENT_NAME)
+    actual_sha = _required(record, "flow_prompt_sha256", EVENT_NAME)
+    if actual_job != expected_job:
+        raise FlowGuardError(f"{EVENT_NAME} job_id mismatch: {actual_job} != {expected_job}")
+    if actual_run != expected_run:
+        raise FlowGuardError(f"{EVENT_NAME} run_id mismatch: {actual_run} != {expected_run}")
+    if actual_sha != expected_sha:
+        raise FlowGuardError(
+            f"{EVENT_NAME} flow_prompt_sha256 mismatch: {actual_sha} != {expected_sha}"
+        )
 
 
 def submission_state(
     run_dir: Path, *, job_id: str, run_id: str, prompt: str
 ) -> str:
-    """new | pending | submitted | conflict."""
+    """new | pending | submitted. Any malformed evidence raises FlowGuardError."""
     run_dir = Path(run_dir)
+    # Validate caller identity even when no evidence file exists.
+    _expected("job_id", job_id)
+    _expected("run_id", run_id)
+    if not str(prompt or "").strip():
+        raise FlowGuardError("caller prompt is empty; refusing to guard submission")
     pending = load_pending(run_dir)
     event = load_event(run_dir)
     prompt_sha = _prompt_sha(prompt)
     if pending is not None:
-        validate(pending, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha,
-                 label=PENDING_NAME)
+        validate_pending(pending, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha)
         if event is None:
             return "pending"
-        validate(event, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha,
-                 label=EVENT_NAME)
+        validate_event(event, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha)
         return "submitted"
     if event is not None:
         # Legacy jobs saved before the pending marker existed.
-        validate(event, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha,
-                 label=EVENT_NAME)
+        validate_event(event, job_id=job_id, run_id=run_id, prompt_sha=prompt_sha)
         return "submitted"
     return "new"
 
@@ -93,8 +148,6 @@ def guard_before_submit(
         )
     if state == "submitted":
         raise FlowGuardError("Flow already submitted for this job; never submit again")
-    if state == "conflict":
-        raise FlowGuardError("Flow submission evidence is inconsistent")
     from datetime import datetime
 
     pending = {
