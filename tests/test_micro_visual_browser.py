@@ -127,7 +127,9 @@ class _Locator:
         return len(self.items)
 
     def nth(self, index: int) -> "_Locator":
-        return _Locator([self.items[index]])
+        # Preserve the underlying action when Playwright-like locators are
+        # narrowed with nth()/first()/last().
+        return _Locator([self.items[index]], on_click=self.on_click)
 
     @property
     def first(self) -> "_Locator":
