@@ -188,7 +188,7 @@ def test_legacy_pre_job_ledger_states_do_not_block_new_run(tmp_path: Path) -> No
          "draft_state": "BLOCKED_UPSTREAM_ACQUISITION"},
     ]
     ledger.write_text(
-        "".join(json.dumps(record) + "\\n" for record in records),
+        "".join(json.dumps(record) + "\n" for record in records),
         encoding="utf-8",
     )
 
