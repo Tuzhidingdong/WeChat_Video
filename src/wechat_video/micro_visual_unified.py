@@ -108,11 +108,7 @@ def _has_verified_draft(record: dict[str, Any] | None) -> bool:
     if not isinstance(record, dict):
         return False
     draft = record.get("verified_draft")
-    return (
-        isinstance(draft, dict)
-        and bool(str(draft.get("title") or "").strip())
-        and bool(str(draft.get("row_text") or "").strip())
-    )
+    return isinstance(draft, dict) and bool(str(draft.get("title") or "").strip())
 
 
 def classify_jobs(root: Path) -> Decision:
@@ -132,6 +128,14 @@ def classify_jobs(root: Path) -> Decision:
         job_dir = dirs.get(job_id)
         state = str((record or {}).get("draft_state") or "")
 
+        if job_dir is None:
+            if state in PRE_JOB_STATES:
+                # No production job directory was ever created: this is a
+                # ledger-only upstream failure, not an unfinished video job.
+                continue
+            problems.append(f"{job_id}: ledger record has no job directory")
+            continue
+
         # A verified, terminal draft is complete even when its historical job
         # predates today's binding/source-evidence/event schema. Never re-upload it.
         if state == "DRAFT_SAVED":
@@ -139,14 +143,6 @@ def classify_jobs(root: Path) -> Decision:
                 completed.append(job_id)
                 continue
             problems.append(f"{job_id}: DRAFT_SAVED without valid verified_draft")
-            continue
-
-        if job_dir is None:
-            if state in PRE_JOB_STATES:
-                # No production job directory was ever created: this is a
-                # ledger-only upstream failure, not an unfinished video job.
-                continue
-            problems.append(f"{job_id}: ledger record has no job directory")
             continue
 
         required = [JOB_MARKER, "flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
