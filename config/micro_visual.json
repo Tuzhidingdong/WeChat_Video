@@ -26,5 +26,6 @@
     "generate_button": "button[aria-label='Start generation']",
     "task_status_region": "",
     "download_button": ""
-  }
+  },
+  "minimize_window": true
 }
