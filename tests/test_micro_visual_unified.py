@@ -232,7 +232,7 @@ def test_copied_report_folder_cannot_satisfy_real_job_ledger(tmp_path: Path) -> 
     quarantined = decision.evidence["quarantined_jobs"]
     item = next(x for x in quarantined if x["job_id"] == "20261128_real_preflow_job")
     assert item["flow_submitted"] is None
-    assert item["classification"] == "JOB_STATE_UNKNOWN"
+    assert item["classification"] == "PRE_SUBMISSION_EVIDENCE_INCOMPLETE"
 
 
 def test_pre_job_state_with_flow_submitted_true_is_quarantined(tmp_path: Path) -> None:
@@ -365,7 +365,7 @@ def test_failed_job_with_missing_submission_flag_is_quarantined_not_resumed(
     assert item["job_id"] == "failed-unknown"
     assert item["flow_submitted"] is None
     assert item["classification"] == "SUBMISSION_STATUS_UNKNOWN"
-    assert "missing is not False" in item["reason"]
+    assert "lacks positive evidence" in item["reason"]
 
 
 def test_failed_job_with_explicit_false_and_no_pending_marker_can_resume(
