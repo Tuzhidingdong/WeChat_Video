@@ -106,12 +106,6 @@ def _job() -> dict[str, Any]:
 @pytest.mark.parametrize(
     "overrides,expected",
     [
-        ({"className": CLEAN_CLASS + " weui-desktop-btn_disabled"}, "disabled_class_active"),
-        ({"chain": [{"className": CLEAN_CLASS + " weui-desktop-btn_disabled",
-                     "disabledProperty": False, "disabledAttribute": None,
-                     "ariaDisabled": None, "pointerEvents": "auto",
-                     "visibility": "visible", "display": "inline-block", "opacity": "1"}]},
-         "disabled_class_active"),
         ({"disabledProperty": True}, "real_disabled_attribute"),
         ({"disabledAttribute": ""}, "real_disabled_attribute"),
         ({"ariaDisabled": "true"}, "aria_disabled"),
@@ -136,6 +130,31 @@ def test_blockers_prevent_click(
         )
     assert expected in str(exc.value)
     assert expected in job["save_button_rejection_diagnostics"]["blockers"]
+
+
+@pytest.mark.parametrize(
+    "button_class,ancestor_class",
+    [
+        (CLEAN_CLASS + " weui-desktop-btn_disabled", CLEAN_CLASS),
+        (CLEAN_CLASS, CLEAN_CLASS + " weui-desktop-btn_disabled"),
+    ],
+)
+def test_css_disabled_classes_are_advisory(
+    monkeypatch: pytest.MonkeyPatch, button_class: str, ancestor_class: str,
+) -> None:
+    page = _Page()
+    state = _state(className=button_class)
+    state["chain"] = [{
+        "tag": "button", "className": ancestor_class,
+        "disabledProperty": False, "disabledAttribute": None,
+        "ariaDisabled": None, "pointerEvents": "auto", "cursor": "not-allowed",
+        "visibility": "visible", "display": "inline-block", "opacity": "1",
+    }]
+    _install(monkeypatch, page, state)
+    _target, _state_value, diagnostics = cu._wait_for_save_ready(
+        page, {}, expected_title=TITLE, expected_description=DESC, timeout_seconds=0.1
+    )
+    assert diagnostics["blockers"] == []
 
 
 def test_not_ready_when_playwright_reports_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,8 +204,8 @@ def test_click_helper_uses_only_bound_page(monkeypatch: pytest.MonkeyPatch, tmp_
 
 def test_timeout_does_not_force_click(monkeypatch: pytest.MonkeyPatch) -> None:
     page = _Page()
-    state = _state(className=CLEAN_CLASS + " weui-desktop-btn_disabled")
-    state["chain"][0]["className"] = state["className"]
+    state = _state(disabledProperty=True)
+    state["chain"][0]["disabledProperty"] = True
     _install(monkeypatch, page, state)
     with pytest.raises(cu.UploadBlockedError, match="readiness timed out"):
         cu._wait_for_save_ready(

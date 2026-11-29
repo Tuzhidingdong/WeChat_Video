@@ -212,7 +212,7 @@ def test_finalize_without_verified_row_raises_unknown(tmp_path: Path) -> None:
 def test_bat_uses_business_state_not_exit_code() -> None:
     text = BAT.read_text(encoding="utf-8")
     assert "--state-file" in text
-    assert "read_state_message" in text
+    assert "-m wechat_video.micro_visual_status_readback" in text
     assert "不要将 exit code 视为草稿保存成功" in text
     assert "draft saved and read back" not in text
     stop = classify_micro_visual_result(_result("STOPPED_BEFORE_FLOW_SUBMIT"))

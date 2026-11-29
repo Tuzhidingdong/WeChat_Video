@@ -158,6 +158,28 @@ def test_home_id_mismatch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert page.goto_calls == [HOME]
 
 
+@pytest.mark.parametrize(
+    "home_url",
+    [
+        "http://channels.weixin.qq.com/platform",
+        "https://channels.weixin.qq.com.evil.example/platform",
+        "https://evil.example/platform",
+    ],
+)
+def test_home_identity_is_rejected_outside_exact_official_https_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_url: str,
+) -> None:
+    result, page, *_ = _run(
+        tmp_path, monkeypatch,
+        home_text=f"{NAME}\n视频号ID:{CHANNELS_ID}",
+        create_text="视频描述\n短标题\n保存草稿",
+        home_url=home_url,
+    )
+    assert result["verified"] is False
+    assert result["reason"] == "home_identity_not_confirmed"
+    assert page.goto_calls == [HOME]
+
+
 def test_home_redirect_to_login_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     result, page, *_ = _run(
         tmp_path, monkeypatch, home_text="扫码登录", create_text="短标题",

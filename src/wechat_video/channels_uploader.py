@@ -2296,8 +2296,6 @@ def _wait_for_save_ready(
                 state = None
             if isinstance(state, dict) and state.get("connected"):
                 blockers: list[str] = []
-                if "disabled" in str(state.get("className") or "").lower():
-                    blockers.append("disabled_class_active")
                 if state.get("disabledProperty") or state.get("disabledAttribute") is not None:
                     blockers.append("real_disabled_attribute")
                 if str(state.get("ariaDisabled") or "").lower() == "true":
@@ -2318,8 +2316,6 @@ def _wait_for_save_ready(
                 for node in chain if isinstance(chain, list) else []:
                     if not isinstance(node, dict):
                         continue
-                    if "disabled" in str(node.get("className") or "").lower():
-                        blockers.append("disabled_class_active")
                     if node.get("disabledProperty") or node.get("disabledAttribute") is not None:
                         blockers.append("real_disabled_attribute")
                     if str(node.get("ariaDisabled") or "").lower() == "true":
@@ -3560,13 +3556,22 @@ def _matching_new_draft_rows(
 
 
 def _safe_failed_before_upload(job: dict[str, Any]) -> bool:
-    """A failed job is retryable only when set_input_files was never entered."""
-    return (
-        str(job.get("state") or "") == "FAILED_BEFORE_SAVE"
-        and not job.get("upload_started_at")
-        and int(job.get("save_click_count") or 0) == 0
-        and job.get("verified_draft") is None
-    )
+    """Retry only a durable failure that proves no Save click was attempted."""
+    if (
+        str(job.get("state") or "") != "FAILED_BEFORE_SAVE"
+        or int(job.get("save_click_count") or 0) != 0
+        or bool(job.get("save_click_attempted"))
+        or bool(job.get("save_attempt_started_at"))
+        or job.get("verified_draft") is not None
+    ):
+        return False
+
+    # Preserve the legacy uploader's stricter rule. Micro Visual may retry
+    # after media transfer only when it persisted a pre-upload snapshot and
+    # its explicit marker proves that Save was never attempted.
+    if job.get("pre_save_failure_confirmed") is True:
+        return isinstance(job.get("pre_upload_snapshot"), dict) or not job.get("upload_started_at")
+    return not job.get("upload_started_at")
 
 
 def _resolve_upload_job_identity(

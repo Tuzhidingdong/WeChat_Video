@@ -24,6 +24,7 @@ from .micro_visual_flow_result import (
     classify_states, download_generation_result, locate_generation_result,
 )
 from .micro_visual_plan import prompt_sha256
+from .micro_visual_summary_source import resolve_draft_title, sentence_key
 from .micro_visual_upload_adapter import (
     DRAFT_SAVED, upload_micro_visual_run, verify_uploader_identity,
 )
@@ -113,21 +114,30 @@ def continue_micro_visual_run(
         raise ContinuationError("plan job_id mismatch")
     if str(binding.get("article_id")) != str(source_evidence.get("article_id")):
         raise ContinuationError("article identity mismatch")
+    original_draft_title = str(plan.get("draft_title") or "").strip()
     draft_title = (run_dir / "draft_title.txt").read_text(encoding="utf-8").strip()
-    if draft_title != str(plan.get("draft_title") or ""):
+    if draft_title != original_draft_title:
         raise ContinuationError("draft title mismatch")
-    # A selected sentence can exceed the Channels 6-16 character title limit.
-    # Fall back to the frozen Summary's own channels_title (never invent one).
-    if not 6 <= len(draft_title) <= 16:
-        summary_file = Path(str(binding.get("summary_run_dir") or "")) / "summary.json"
-        if not summary_file.is_file():
-            raise ContinuationError("draft title invalid and frozen summary unavailable")
-        frozen = json.loads(summary_file.read_text(encoding="utf-8"))
-        candidate = str(frozen.get("channels_title") or frozen.get("summary_title") or "").strip()
-        if not 6 <= len(candidate) <= 16:
-            raise ContinuationError("frozen summary has no valid 6-16 character title")
-        draft_title = candidate
+    summary_file = Path(str(binding.get("summary_run_dir") or "")) / "summary.json"
+    frozen_summary = (
+        json.loads(summary_file.read_text(encoding="utf-8"))
+        if summary_file.is_file() else {}
+    )
+    original_selected_sentence = str(
+        source_evidence.get("selected_sentence") or original_draft_title
+    ).strip()
+    effective_title, title_source = resolve_draft_title(
+        {"draft_title": original_selected_sentence, "selected_sentence": original_selected_sentence},
+        frozen_summary,
+    )
+    if effective_title is None:
+        raise ContinuationError("frozen summary has no valid 6-16 character title")
+    draft_title = effective_title
+    if draft_title != original_draft_title:
         (run_dir / "draft_title_effective.txt").write_text(draft_title + "\n", encoding="utf-8")
+    effective_title_sha256 = sentence_key(
+        str(binding["article_id"]), str(binding["source_article_sha256"]), draft_title
+    )
     original_prompt = (run_dir / "flow_prompt.txt").read_text(encoding="utf-8").strip()
     if prompt_sha256(original_prompt) != str(binding.get("flow_prompt_sha256") or ""):
         raise ContinuationError("frozen prompt SHA mismatch")
@@ -185,10 +195,11 @@ def continue_micro_visual_run(
         "article_id": binding["article_id"],
         "source_article_sha256": binding["source_article_sha256"],
         "draft_title": draft_title,
-        "selected_sentence": draft_title,
+        "draft_title_sha256": effective_title_sha256,
+        "draft_title_source": title_source,
+        "selected_sentence": original_selected_sentence,
         "selected_sentence_sha256": source_evidence.get("selected_sentence_sha256") or "",
-        "selected_title_sha256": source_evidence.get("selected_title_sha256")
-        or source_evidence.get("selected_sentence_sha256") or "",
+        "selected_title_sha256": effective_title_sha256,
         "claim_ids": source_evidence.get("claim_ids") or [],
         "source_excerpt": source_evidence.get("source_excerpt") or "",
         "source_excerpt_references": source_evidence.get("source_excerpt_references") or [],
@@ -334,6 +345,7 @@ def continue_micro_visual_run(
         isinstance(draft, dict)
         and str(draft.get("title") or "") == upload_result.get("title")
         and bool(str(draft.get("row_text") or "").strip())
+        and str(upload_result.get("title") or "") in str(draft.get("row_text") or "")
     )
     state = DRAFT_SAVED if upload_result.get("state") == DRAFT_SAVED and draft_ok else "FAILED_DRAFT_SAVE"
     if resumed:

@@ -75,7 +75,8 @@ def build_evidence_metadata(evidence: dict[str, Any]) -> dict[str, Any]:
     keys = (
         "article_id", "source_article_sha256", "claim_ids",
         "source_excerpt_references", "source_excerpt", "selected_text_source",
-        "selected_sentence_sha256", "selected_title_sha256",
+        "selected_sentence", "selected_sentence_sha256", "selected_title_sha256",
+        "draft_title_sha256", "draft_title_source",
     )
     metadata = {key: evidence.get(key) for key in keys}
     if not metadata.get("selected_title_sha256"):

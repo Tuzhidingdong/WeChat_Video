@@ -46,6 +46,7 @@ from .micro_visual_summary_source import (
     find_candidate_summaries,
     select_sentence,
     sentence_key,
+    resolve_draft_title,
 )
 from .micro_visual_upload_adapter import (
     DRAFT_SAVED, upload_micro_visual_run, verify_uploader_identity,
@@ -274,6 +275,19 @@ def run_literature_micro_visual(
         evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
         evidence["selected_sentence_sha256"] = evidence["draft_title_sha256"]
         evidence["selected_text_source"] = "speech_units[].spoken_text (configured exact summary clause)"
+    effective_title, title_source = resolve_draft_title(evidence, candidate["summary"])
+    if effective_title is None:
+        return _result(
+            SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+            reason="the frozen summary has no 6-16 character Channels title; Flow was not submitted",
+        )
+    evidence["draft_title"] = effective_title
+    evidence["draft_title_sha256"] = sentence_key(
+        evidence["article_id"], evidence["source_article_sha256"], effective_title
+    )
+    evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
+    evidence["draft_title_source"] = title_source
+
     dedup_key = evidence["selected_sentence_sha256"]
     if dedup_key in sentence_used:
         return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="already submitted for this sentence")
@@ -330,6 +344,8 @@ def run_literature_micro_visual(
             {
                 "job_id": job_id,
                 "draft_title": evidence["draft_title"],
+                "draft_title_sha256": evidence["draft_title_sha256"],
+                "draft_title_source": evidence["draft_title_source"],
                 "visual_prompt": spec["visual_prompt"],
                 "evidence_metadata": spec["evidence_metadata"],
                 "prompt_builder_sha256": spec["prompt_builder_sha256"],
@@ -471,6 +487,7 @@ def run_literature_micro_visual(
             and bool(str(draft.get("title") or "").strip())
             and str(draft.get("title")) == str(upload.get("title") or "")
             and bool(str(draft.get("row_text") or "").strip())
+            and str(upload.get("title") or "") in str(draft.get("row_text") or "")
         )
         state = (
             DRAFT_SAVED

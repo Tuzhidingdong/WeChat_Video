@@ -28,6 +28,7 @@ from wechat_video.micro_visual_summary_source import (
     han_count,
     sentence_key,
     select_sentence,
+    resolve_draft_title,
 )
 from wechat_video.micro_visual_upload_adapter import DRAFT_SAVED, FAILED_DRAFT_SAVE
 
@@ -518,6 +519,30 @@ def test_select_sentence_honours_used_keys_dedup(tmp_path: Path) -> None:
     assert select_sentence(candidate, used_keys={selected_a, selected_b}) is None
 
 
+def test_resolve_draft_title_uses_frozen_channels_title_when_sentence_is_too_long(
+    tmp_path: Path,
+) -> None:
+    candidate = _one_candidate(tmp_path)
+    evidence = select_sentence(candidate)
+    assert evidence is not None
+    assert len(evidence["draft_title"]) > 16
+
+    title, source = resolve_draft_title(evidence, candidate["summary"])
+
+    assert title == DRAFT_TITLE
+    assert source == "channels_title"
+    assert evidence["selected_sentence"] == SENTENCE_B
+
+
+def test_resolve_draft_title_fails_when_frozen_summary_has_no_valid_title() -> None:
+    title, source = resolve_draft_title(
+        {"draft_title": SENTENCE_B, "selected_sentence": SENTENCE_B},
+        {"channels_title": "一个明确超过十六个字符的标题", "summary_title": "另一个明显超过限制的标题"},
+    )
+    assert title is None
+    assert source is None
+
+
 def test_select_sentence_returns_none_without_resolvable_claim_ids(tmp_path: Path) -> None:
     _write_summary_run(
         tmp_path,
@@ -620,7 +645,13 @@ def test_pipeline_reaches_draft_saved_with_injected_deps(tmp_path: Path) -> None
     run_dir = tmp_path / "outputs" / job_id
     assert (run_dir / "final.mp4").read_bytes() == FAKE_MP4
     assert (run_dir / "flow_original.mp4").read_bytes() == FAKE_MP4
-    assert (run_dir / "draft_title.txt").read_text(encoding="utf-8").strip() == SENTENCE_B
+    assert (run_dir / "draft_title.txt").read_text(encoding="utf-8").strip() == DRAFT_TITLE
+    plan = json.loads((run_dir / "micro_visual_plan.json").read_text(encoding="utf-8"))
+    assert plan["draft_title"] == DRAFT_TITLE
+    assert plan["draft_title_source"] == "channels_title"
+    source_evidence = json.loads((run_dir / "source_evidence.json").read_text(encoding="utf-8"))
+    assert source_evidence["selected_sentence"] == SENTENCE_B
+    assert source_evidence["selected_title_sha256"] == sentence_key(ARTICLE_ID, SOURCE_SHA, DRAFT_TITLE)
     assert (run_dir / "flow_prompt.txt").read_text(encoding="utf-8").strip() == calls["submit_prompt"]
     assert (run_dir / "final_video_sha256.txt").read_text(encoding="utf-8").strip() == hashlib.sha256(FAKE_MP4).hexdigest()
     assert json.loads((run_dir / "upload_result.json").read_text(encoding="utf-8"))["state"] == DRAFT_SAVED
@@ -664,6 +695,27 @@ def test_pipeline_skips_when_no_sentence_has_resolvable_claims(tmp_path: Path) -
         "automatic_publication": False,
     }
     assert "submit_prompt" not in calls
+
+
+def test_pipeline_blocks_before_identity_or_flow_when_summary_has_no_valid_title(
+    tmp_path: Path,
+) -> None:
+    _write_summary_run(
+        tmp_path,
+        summary={
+            "channels_title": "一个明显超过十六个字符的频道标题",
+            "summary_title": "另一个同样超出标题限制的摘要标题",
+        },
+    )
+    deps, calls = _make_deps(tmp_path)
+
+    result = run_literature_micro_visual(tmp_path, deps=deps)
+
+    assert result["state"] == SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE
+    assert "6-16 character" in result["reason"]
+    assert "verify_identity" not in calls
+    assert "submit_prompt" not in calls
+    assert not (tmp_path / "outputs/20260101_article-1234_micro_visual").exists()
 
 
 def test_pipeline_dedups_a_previously_submitted_summary(tmp_path: Path) -> None:

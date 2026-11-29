@@ -13,6 +13,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 from . import channels_uploader as cu
 
@@ -277,6 +278,101 @@ class FlowBrowserController:
             f"url={getattr(page, 'url', '')}; visible_text_entries={details}",
         )
 
+    @staticmethod
+    def _existing_project_hrefs(page: Any) -> list[str]:
+        """Return visible project links only after the SPA has rendered them."""
+        script = """() => Array.from(document.querySelectorAll('a[href]'))
+          .filter(a => (a.getAttribute('href') || '').startsWith('/project/'))
+          .filter(a => {
+            const rect = a.getBoundingClientRect();
+            const style = getComputedStyle(a);
+            return rect.width > 0 && rect.height > 0 &&
+              style.visibility !== 'hidden' && style.display !== 'none';
+          })
+          .map(a => a.getAttribute('href'))
+          .filter(Boolean)"""
+        try:
+            value = page.evaluate(script)
+        except Exception:  # noqa: BLE001 - stale SPA frames are retried by the caller
+            return []
+        if not isinstance(value, list):
+            return []
+        return list(dict.fromkeys(str(item) for item in value if str(item).startswith("/project/")))
+
+    def _wait_for_project_entry(
+        self, flow_pages: list[Any], selector: str, timeout_seconds: float
+    ) -> tuple[str, Any, Any | None]:
+        """Wait for an existing editor, project link, or New project action.
+
+        Flow is a client-rendered SPA. A successful CDP connection and a
+        domcontentloaded navigation do not prove that the project-list controls
+        have hydrated. Poll the actual controls before deciding to create or
+        open a project; never treat an empty first DOM snapshot as absence.
+        """
+        deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+        last_page = flow_pages[-1] if flow_pages else None
+
+        while time.monotonic() < deadline:
+            pages = [
+                page for page in list(self._context.pages)
+                if self._is_flow_page(page)
+            ] or list(flow_pages)
+            editor = self._prompt_page(pages, selector)
+            if editor is not None:
+                return "editor", editor, None
+
+            for page in pages:
+                current_url = str(getattr(page, "url", "") or "")
+                if "/project/" in current_url:
+                    return "project", page, None
+
+            project_links: list[tuple[Any, str]] = []
+            for page in pages:
+                for href in self._existing_project_hrefs(page):
+                    project_links.append((page, href))
+            if len(project_links) == 1:
+                page, href = project_links[0]
+                return "existing", page, href
+
+            # If several saved projects exist, never choose an arbitrary card.
+            # A unique New project action instead gives this job its own project.
+            actions: list[tuple[Any, Any]] = []
+            for page in pages:
+                try:
+                    action = self._new_project_action(page)
+                except MicroVisualBrowserError as exc:
+                    if "ambiguous" in str(exc).casefold():
+                        raise
+                    last_page = page
+                    continue
+                actions.append((page, action))
+            if len(actions) == 1:
+                page, action = actions[0]
+                return "new", page, action
+            if len(actions) > 1:
+                raise MicroVisualBrowserError(
+                    "FAILED",
+                    f"multiple Flow tabs expose New project ({len(actions)}); refusing to choose a tab",
+                )
+
+            if pages:
+                last_page = pages[-1]
+                for page in pages:
+                    try:
+                        page.wait_for_timeout(300)
+                    except Exception:  # noqa: BLE001
+                        time.sleep(0.3)
+            else:
+                time.sleep(0.3)
+
+        url = str(getattr(last_page, "url", "") or "")
+        details = self._visible_text_entries(last_page) if last_page is not None else []
+        raise MicroVisualBrowserError(
+            "FAILED",
+            "Flow project-list controls did not become ready before timeout; "
+            f"url={url}; visible_text_entries={details}",
+        )
+
     def _wait_for_prompt(self, selector: str, timeout_seconds: float) -> Any:
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         while time.monotonic() < deadline:
@@ -335,40 +431,28 @@ class FlowBrowserController:
             )
             flow_pages = [home]
 
-        # Reuse an already-open project link if one is present. The old code
-        # navigated to the landing page and waited for an editor-only textbox.
-        for page in flow_pages:
-            try:
-                href = page.evaluate(
-                    "() => {const a=[...document.querySelectorAll('a')].find("
-                    "a=>(a.getAttribute('href')||'').startsWith('/project/')); "
-                    "return a?a.getAttribute('href'):null}"
-                )
-            except Exception:  # noqa: BLE001
-                href = None
-            if href:
-                page.goto(
-                    str(self.config["flow_url"]).rstrip("/") + str(href),
-                    wait_until="domcontentloaded",
-                    timeout=60_000,
-                )
-                self.page = self._wait_for_prompt(
-                    selector, float(self.config.get("ui_ready_timeout_seconds", 30))
-                )
-                self._dismiss_overlay(self.page)
-                return self
-
-        # No open editor or existing project link: use Flow's documented
-        # "+ New project" action on the landing page before waiting for prompt.
-        home = flow_pages[0]
-        current_path = str(getattr(home, "url", "") or "").lower()
-        if "/project/" in current_path:
+        # Wait for the real SPA controls to hydrate before deciding whether
+        # to reuse a project or create a new one. A one-shot query here caused
+        # the fifth production attempt to see an empty DOM and fail too early.
+        entry_kind, entry_page, entry_action = self._wait_for_project_entry(
+            flow_pages,
+            selector,
+            float(self.config.get("ui_ready_timeout_seconds", 30)),
+        )
+        if entry_kind == "editor":
+            self.page = entry_page
+        elif entry_kind == "project":
+            self.page = self._wait_for_prompt(
+                selector, float(self.config.get("ui_ready_timeout_seconds", 30))
+            )
+        elif entry_kind == "existing":
+            target_url = urljoin(str(getattr(entry_page, "url", "") or ""), str(entry_action))
+            entry_page.goto(target_url, wait_until="domcontentloaded", timeout=60_000)
             self.page = self._wait_for_prompt(
                 selector, float(self.config.get("ui_ready_timeout_seconds", 30))
             )
         else:
-            action = self._new_project_action(home)
-            action.click(timeout=10_000)
+            entry_action.click(timeout=10_000)
             self.page = self._wait_for_prompt(
                 selector, float(self.config.get("ui_ready_timeout_seconds", 30))
             )

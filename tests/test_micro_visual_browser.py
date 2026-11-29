@@ -148,10 +148,14 @@ class _Locator:
 
 
 class _FlowHomePage:
-    def __init__(self, *, expose_new_project: bool = True):
+    def __init__(
+        self, *, expose_new_project: bool = True, expose_after_waits: int = 0,
+    ):
         self.url = "https://flow.google.com/"
         self.prompt_visible = False
         self.expose_new_project = expose_new_project
+        self.expose_after_waits = expose_after_waits
+        self.wait_calls = 0
         self.new_project_clicks = 0
 
     def locator(self, selector: str) -> _Locator:
@@ -165,7 +169,11 @@ class _FlowHomePage:
         return [{"tag": "button", "aria_label": "New project"}]
 
     def get_by_role(self, role: str, *, name: Any) -> _Locator:
-        if role == "button" and self.expose_new_project and "new project" in name.pattern.lower():
+        if (
+            role == "button" and self.expose_new_project
+            and self.wait_calls >= self.expose_after_waits
+            and "new project" in name.pattern.lower()
+        ):
             return _Locator([True], on_click=self._click_new_project)
         return _Locator([])
 
@@ -178,7 +186,7 @@ class _FlowHomePage:
         self.prompt_visible = True
 
     def wait_for_timeout(self, _milliseconds: int) -> None:
-        return None
+        self.wait_calls += 1
 
 
 class _Context:
@@ -206,6 +214,20 @@ def test_flow_controller_creates_project_before_waiting_for_prompt(
     with flow.FlowBrowserController("ws://test", _flow_config(tmp_path)) as controller:
         assert controller.page is page
         assert page.new_project_clicks == 1
+        assert page.url.endswith("/project/new-project-id")
+
+
+def test_flow_controller_waits_for_delayed_project_list_dom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _FlowHomePage(expose_after_waits=2)
+    context = _Context(page)
+    monkeypatch.setattr(flow.cu, "_connect_playwright", lambda _ws: (_Playwright(), object(), context))
+
+    with flow.FlowBrowserController("ws://test", _flow_config(tmp_path)) as controller:
+        assert controller.page is page
+        assert page.new_project_clicks == 1
+        assert page.wait_calls >= 2
         assert page.url.endswith("/project/new-project-id")
 
 

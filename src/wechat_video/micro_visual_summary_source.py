@@ -145,6 +145,25 @@ def sentence_key(article_id: str, sha256: str, sentence: str) -> str:
     ).hexdigest()
 
 
+def resolve_draft_title(
+    evidence: dict[str, Any], summary: dict[str, Any]
+) -> tuple[str | None, str | None]:
+    """Resolve a 6-16 character Channels title before any Flow submission.
+
+    The selected scientific sentence remains the visual/evidence source. When
+    it is too long for the Channels short-title field, use only the frozen
+    summary's own channels_title/summary_title; never invent or rewrite text.
+    """
+    selected = _text(evidence.get("draft_title") or evidence.get("selected_sentence"))
+    if 6 <= len(selected) <= 16:
+        return selected, "selected_summary_sentence"
+    for field in ("channels_title", "summary_title"):
+        candidate = _text(summary.get(field))
+        if 6 <= len(candidate) <= 16:
+            return candidate, field
+    return None, None
+
+
 def _claim_ids_for_sentence(candidate: dict[str, Any], sentence: str) -> list[str]:
     """Resolve claim IDs from the speech unit that contains this exact sentence."""
     summary = candidate["summary"]
