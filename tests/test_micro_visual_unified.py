@@ -15,7 +15,8 @@ PROMPT = "Create one 15 second 9:16 video.\nOne continuous microscopic shot: tes
 
 def _job(root: Path, job_id: str, *, state: str = "STOPPED_BEFORE_FLOW_SUBMIT",
          flow_submitted: bool | None = None, event: bool = False,
-         verified: bool = False, artifacts: bool = True) -> Path:
+         verified: bool = False, artifacts: bool = True,
+         created_at: str | None = None) -> Path:
     d = root / "outputs" / job_id
     d.mkdir(parents=True, exist_ok=True)
     if artifacts:
@@ -35,6 +36,8 @@ def _job(root: Path, job_id: str, *, state: str = "STOPPED_BEFORE_FLOW_SUBMIT",
     ledger = root / unified.LEDGER_PATH
     ledger.parent.mkdir(parents=True, exist_ok=True)
     record: dict[str, Any] = {"job_id": job_id, "draft_state": state}
+    if created_at is not None:
+        record["created_at"] = created_at
     if flow_submitted is not None:
         record["flow_submitted"] = flow_submitted
     if verified:
@@ -314,11 +317,54 @@ def test_submitted_without_event_is_quarantined_and_never_resumed(tmp_path: Path
     assert "never Generate this job again" in item["reason"]
 
 
-def test_multiple_unfinished_jobs_stop(tmp_path: Path) -> None:
-    _job(tmp_path, "one")
+def test_multiple_unfinished_jobs_resume_the_most_recent(tmp_path: Path) -> None:
+    _job(tmp_path, "one", created_at="2026-11-29T08:00:00")
+    _job(tmp_path, "two", created_at="2026-11-29T09:00:00")
+    calls: list[str] = []
+
+    def resume(_root: Path, job_id: str) -> dict[str, Any]:
+        calls.append(job_id)
+        return {"state": "STOPPED_BEFORE_FLOW_SUBMIT", "job_id": job_id}
+
+    result = unified.run_unified(tmp_path, deps={"resume": resume})
+    assert result["unified_mode"] == "resume"
+    assert result["unified_job_id"] == "two"
+    assert calls == ["two"]
+    assert result["unified_superseded_job_ids"] == ["one"]
+
+
+def test_multiple_unfinished_jobs_without_reliable_dates_still_stop(tmp_path: Path) -> None:
+    _job(tmp_path, "one", created_at="2026-11-29T08:00:00")
     _job(tmp_path, "two")
-    with pytest.raises(unified.UnifiedDecisionError, match="unclear which job"):
+    with pytest.raises(unified.UnifiedDecisionError, match="missing/invalid created_at"):
         unified.classify_jobs(tmp_path)
+
+
+def test_history_baseline_ignores_all_preexisting_jobs_without_deleting_them(
+        tmp_path: Path) -> None:
+    old = _job(tmp_path, "old-job", state="STOPPED_BEFORE_FLOW_SUBMIT")
+    done = _job(tmp_path, "old-completed", state="DRAFT_SAVED", verified=True)
+    ledger_path = tmp_path / unified.LEDGER_PATH
+    ledger_before = ledger_path.read_bytes()
+    old_plan_before = (old / "micro_visual_plan.json").read_bytes()
+
+    policy = unified.initialize_history_policy(tmp_path)
+    assert policy["policy"] == "ignore_preexisting_history"
+    assert set(policy["ignored_job_ids"]) == {"old-job", "old-completed"}
+    assert policy["ignored_job_count"] == 2
+    assert ledger_path.read_bytes() == ledger_before
+    assert (old / "micro_visual_plan.json").read_bytes() == old_plan_before
+    assert (done / "micro_visual_plan.json").is_file()
+
+    # A second initialization is idempotent and does not absorb later jobs.
+    new = _job(tmp_path, "new-job", created_at="2026-11-29T10:00:00")
+    repeated = unified.initialize_history_policy(tmp_path)
+    assert repeated == policy
+    decision = unified.classify_jobs(tmp_path)
+    assert decision.action == "resume"
+    assert decision.job_id == "new-job"
+    assert decision.evidence["ignored_history_job_ids"] == ["old-completed", "old-job"]
+    assert new.is_dir()
 
 
 def test_prior_flow_submitted_true_cannot_be_erased_by_later_false_ledger_row(
