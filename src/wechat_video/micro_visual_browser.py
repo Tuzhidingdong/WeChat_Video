@@ -5,7 +5,12 @@ override; the existing WeChat Channels profile is never touched.
 """
 from __future__ import annotations
 
+import ctypes
 import json
+import os
+import re
+import time
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +18,28 @@ from . import channels_uploader as cu
 
 BLOCKED_BROWSER_PROFILE = "BLOCKED_BROWSER_PROFILE"
 CONFIG_PATH = "config/micro_visual.json"
+
+
+def _minimize_process_windows(pid: int) -> int:
+    """Minimize visible top-level windows owned by this dedicated Flow Edge PID."""
+    if os.name != "nt" or int(pid) <= 0:
+        return 0
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    minimized: list[int] = []
+
+    @enum_type
+    def visit(hwnd: int, _lparam: int) -> bool:
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == int(pid) and user32.IsWindowVisible(hwnd):
+            # SW_MINIMIZE affects only windows whose owning PID was verified above.
+            user32.ShowWindow(hwnd, 6)
+            minimized.append(int(hwnd))
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return len(minimized)
 
 
 class MicroVisualBrowserError(RuntimeError):
@@ -106,6 +133,11 @@ def flow_edge_config(project_root: Path, config: dict[str, Any]) -> dict[str, An
     base["session_file"] = str(config["session_file"])
     base["create_url"] = str(config["flow_url"])
     base["headless"] = bool(config.get("headless", False))
+    # This opt-in is passed only to the isolated Flow Edge profile. The
+    # shared Channels uploader remains unchanged.
+    base["start_minimized"] = bool(
+        config.get("minimize_window", True) and not config.get("headless", False)
+    )
     return base
 
 
@@ -114,12 +146,20 @@ def ensure_flow_session(
 ) -> tuple[dict[str, Any], str]:
     """Reuse the verified Edge ownership logic on the dedicated Flow profile."""
     try:
-        return cu.ensure_edge_session(
+        session, websocket_url = cu.ensure_edge_session(
             project_root.resolve(),
             open_url=str(config["flow_url"]),
             headless=bool(config.get("headless", False)),
             config_override=flow_edge_config(project_root, config),
         )
+        if not bool(config.get("headless", False)) and bool(config.get("minimize_window", True)):
+            try:
+                pid = int(session.get("edge_pid") or session.get("pid") or 0)
+                if pid:
+                    _minimize_process_windows(pid)
+            except Exception:  # noqa: BLE001 - window management must not block browser automation
+                pass
+        return session, websocket_url
     except cu.UploadBlockedError as exc:
         raise MicroVisualBrowserError(BLOCKED_BROWSER_PROFILE, str(exc)) from exc
 
@@ -144,7 +184,7 @@ def submit_flow_generation(page: Any, config: dict[str, Any], prompt: str) -> di
 
 
 class FlowBrowserController:
-    """Owns one Playwright/CDP session; never starts video rendering."""
+    """Reuse one dedicated Flow tab and open a project before looking for its prompt."""
 
     def __init__(self, websocket_url: str, config: dict[str, Any]):
         self.websocket_url = websocket_url
@@ -154,55 +194,185 @@ class FlowBrowserController:
         self._context = None
         self.page = None
 
+    @staticmethod
+    def _is_flow_page(page: Any) -> bool:
+        url = str(getattr(page, "url", "") or "").lower()
+        return "flow.google.com" in url or "labs.google" in url
+
+    @staticmethod
+    def _visible(locator: Any) -> list[Any]:
+        found: list[Any] = []
+        try:
+            for index in range(int(locator.count())):
+                item = locator.nth(index)
+                if item.is_visible():
+                    found.append(item)
+        except Exception:  # noqa: BLE001 - stale DOMs are handled by the next polling cycle
+            return []
+        return found
+
+    @classmethod
+    def _prompt_page(cls, pages: list[Any], selector: str) -> Any | None:
+        for page in pages:
+            try:
+                matches = cls._visible(page.locator(selector))
+                if matches:
+                    return page
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    @staticmethod
+    def _visible_text_entries(page: Any) -> list[dict[str, Any]]:
+        script = """() => [...document.querySelectorAll(
+          'textarea,input,[contenteditable="true"],[role="textbox"]'
+        )].filter(el => {
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+        }).slice(0, 20).map(el => ({
+          tag: el.tagName.toLowerCase(),
+          role: el.getAttribute('role') || '',
+          aria_label: el.getAttribute('aria-label') || '',
+          placeholder: el.getAttribute('placeholder') || '',
+          contenteditable: el.getAttribute('contenteditable') || ''
+        }))"""
+        try:
+            value = page.evaluate(script)
+            return value if isinstance(value, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    @classmethod
+    def _new_project_action(cls, page: Any) -> Any:
+        pattern = re.compile(r"new project", re.IGNORECASE)
+        for role in ("button", "link"):
+            try:
+                matches = cls._visible(page.get_by_role(role, name=pattern))
+            except Exception:  # noqa: BLE001 - role may not be supported by an older DOM
+                matches = []
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                raise MicroVisualBrowserError(
+                    "FAILED", f"ambiguous Flow New project controls: {len(matches)} visible {role}s"
+                )
+
+        # Some Flow builds expose the action as a card/div rather than a
+        # semantic button. Keep the fallback text strictly scoped to its label.
+        try:
+            matches = cls._visible(page.get_by_text(pattern, exact=True))
+        except Exception:  # noqa: BLE001
+            matches = []
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise MicroVisualBrowserError(
+                "FAILED", f"ambiguous Flow New project text controls: {len(matches)} visible"
+            )
+        details = cls._visible_text_entries(page)
+        raise MicroVisualBrowserError(
+            "FAILED",
+            "Flow home is open but no unique visible '+ New project' action was found; "
+            f"url={getattr(page, 'url', '')}; visible_text_entries={details}",
+        )
+
+    def _wait_for_prompt(self, selector: str, timeout_seconds: float) -> Any:
+        deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+        while time.monotonic() < deadline:
+            page = self._prompt_page(list(self._context.pages), selector)
+            if page is not None:
+                return page
+            pages = list(self._context.pages)
+            if pages:
+                try:
+                    pages[-1].wait_for_timeout(300)
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.3)
+            else:
+                time.sleep(0.3)
+        pages = list(self._context.pages)
+        page = pages[-1] if pages else None
+        url = str(getattr(page, "url", "") or "")
+        details = self._visible_text_entries(page) if page is not None else []
+        raise MicroVisualBrowserError(
+            "FAILED",
+            "Flow project page did not expose the configured prompt input before timeout; "
+            f"url={url}; visible_text_entries={details}",
+        )
+
+    def _dismiss_overlay(self, page: Any) -> None:
+        try:
+            backdrop = page.locator(".cdk-overlay-backdrop")
+            if backdrop.count() and backdrop.last.is_visible():
+                backdrop.last.click(timeout=8000)
+                page.wait_for_timeout(300)
+        except Exception:  # noqa: BLE001 - dismiss only a visible known overlay
+            pass
+
     def __enter__(self) -> "FlowBrowserController":
         self._playwright, self._browser, self._context = cu._connect_playwright(
             self.websocket_url
         )
         selector = str((self.config.get("selectors") or {}).get("flow_ready") or "")
-        # Reuse an already-open project editor when present. Navigating to the
-        # Flow home page opens a landing page without a prompt textbox.
-        if selector:
-            for page in self._context.pages:
-                locator = page.locator(selector)
-                if locator.count() and locator.first.is_visible():
-                    backdrop = page.locator(".cdk-overlay-backdrop")
-                    if backdrop.count():
-                        backdrop.last.click(timeout=8000)
-                        page.wait_for_timeout(300)
-                    self.page = page
-                    return self
-        # The Flow landing page has no prompt textbox; an existing project editor
-        # does. Navigate to the first project page rather than failing on home.
-        if selector:
-            for page in self._context.pages:
-                try:
-                    href = page.evaluate(
-                        "() => {const a=[...document.querySelectorAll('a')].find("
-                        "a=>(a.getAttribute('href')||'').startsWith('/project/')); "
-                        "return a?a.getAttribute('href'):null}"
-                    )
-                except Exception:  # noqa: BLE001 - limited/fake page objects
-                    continue
-                if href:
-                    try:
-                        page.goto(
-                            str(self.config["flow_url"]).rstrip("/") + href,
-                            wait_until="domcontentloaded", timeout=60_000,
-                        )
-                        page.wait_for_timeout(2_000)
-                    except Exception:  # noqa: BLE001 - fall through to home page
-                        continue
-                    if page.locator(selector).count():
-                        self.page = page
-                        return self
-        self.page = self._context.new_page()
-        self.page.goto(
-            str(self.config["flow_url"]), wait_until="domcontentloaded", timeout=60_000
-        )
-        if selector:
-            self.page.wait_for_selector(
-                selector, timeout=int(self.config.get("ui_ready_timeout_seconds", 30)) * 1000
+        if not selector:
+            raise MicroVisualBrowserError("FAILED", "Flow flow_ready selector is not configured")
+
+        pages = list(self._context.pages)
+        existing_editor = self._prompt_page(pages, selector)
+        if existing_editor is not None:
+            self._dismiss_overlay(existing_editor)
+            self.page = existing_editor
+            return self
+
+        flow_pages = [page for page in pages if self._is_flow_page(page)]
+        if not flow_pages:
+            home = self._context.new_page()
+            home.goto(
+                str(self.config["flow_url"]),
+                wait_until="domcontentloaded",
+                timeout=60_000,
             )
+            flow_pages = [home]
+
+        # Reuse an already-open project link if one is present. The old code
+        # navigated to the landing page and waited for an editor-only textbox.
+        for page in flow_pages:
+            try:
+                href = page.evaluate(
+                    "() => {const a=[...document.querySelectorAll('a')].find("
+                    "a=>(a.getAttribute('href')||'').startsWith('/project/')); "
+                    "return a?a.getAttribute('href'):null}"
+                )
+            except Exception:  # noqa: BLE001
+                href = None
+            if href:
+                page.goto(
+                    str(self.config["flow_url"]).rstrip("/") + str(href),
+                    wait_until="domcontentloaded",
+                    timeout=60_000,
+                )
+                self.page = self._wait_for_prompt(
+                    selector, float(self.config.get("ui_ready_timeout_seconds", 30))
+                )
+                self._dismiss_overlay(self.page)
+                return self
+
+        # No open editor or existing project link: use Flow's documented
+        # "+ New project" action on the landing page before waiting for prompt.
+        home = flow_pages[0]
+        current_path = str(getattr(home, "url", "") or "").lower()
+        if "/project/" in current_path:
+            self.page = self._wait_for_prompt(
+                selector, float(self.config.get("ui_ready_timeout_seconds", 30))
+            )
+        else:
+            action = self._new_project_action(home)
+            action.click(timeout=10_000)
+            self.page = self._wait_for_prompt(
+                selector, float(self.config.get("ui_ready_timeout_seconds", 30))
+            )
+        self._dismiss_overlay(self.page)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
