@@ -27,6 +27,7 @@ from wechat_video.micro_visual_upload_adapter import (
 
 
 QA_FILES = {"qa_report.json", "content_qa_report.json"}
+TITLE = "盐效应与界面离子调控"
 
 
 # --------------------------------------------------------------------------- #
