@@ -46,7 +46,7 @@ class UnifiedDecisionError(RuntimeError):
 
 @dataclass(frozen=True)
 class Decision:
-    action: str  # resume | complete | new
+    action: str  # resume | complete | new | blocked
     job_id: str | None
     reason: str
     evidence: dict[str, Any]
@@ -210,6 +210,18 @@ def classify_jobs(root: Path) -> Decision:
             quarantine(job_id, None, "job directory has no ledger state; submission status is unknown")
             continue
 
+        flow_flag = record.get("flow_submitted")
+        if ("flow_submitted" in record
+                and flow_flag is not True
+                and flow_flag is not False
+                and flow_flag is not None):
+            quarantine(
+                job_id, record,
+                f"invalid flow_submitted value {flow_flag!r}; refusing to infer submission state",
+                classification="SUBMISSION_FLAG_INVALID",
+            )
+            continue
+
         try:
             plan = json.loads((job_dir / JOB_MARKER).read_text(encoding="utf-8"))
             if not isinstance(plan, dict) or str(plan.get("job_id") or "").strip() != job_id:
@@ -264,7 +276,17 @@ def classify_jobs(root: Path) -> Decision:
         elif state in MANUAL_BLOCK_STATES:
             blocked.append(job_id)
         elif state in RESUMABLE_STATES:
-            resumable.append(job_id)
+            # A named STOPPED_BEFORE_FLOW_SUBMIT state is explicit stage
+            # evidence. Other resumable states require an explicit False flag;
+            # a missing flag is unknown, not proof that Generate was not sent.
+            if state == "STOPPED_BEFORE_FLOW_SUBMIT" or flow_flag is False:
+                resumable.append(job_id)
+            else:
+                quarantine(
+                    job_id, record,
+                    "flow_submitted is missing; missing is not False, so this job cannot be resumed automatically",
+                    classification="SUBMISSION_STATUS_UNKNOWN",
+                )
         else:
             quarantine(job_id, record, f"unknown job state {state!r}")
 
