@@ -101,7 +101,7 @@ def _job_dirs(root: Path) -> dict[str, Path]:
             plan_job_id = str(plan.get("job_id") or "").strip()
             if plan_job_id and plan_job_id != path.name:
                 present_markers = sum((path / name).is_file() for name in report_markers)
-                if present_markers >= 2:
+                if present_markers == len(report_markers):
                     # Positively identified diagnostic output containing a copied plan.
                     continue
         found[path.name] = path
@@ -157,11 +157,6 @@ def classify_jobs(root: Path) -> Decision:
             problems.append(f"{job_id}: DRAFT_SAVED without valid verified_draft")
             continue
 
-        required = [JOB_MARKER, "flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
-        missing = [name for name in required if not (job_dir / name).is_file()]
-        if missing:
-            problems.append(f"{job_id}: missing required artifacts: {missing}")
-            continue
         if record is None:
             problems.append(f"{job_id}: job directory has no ledger state")
             continue
@@ -169,6 +164,16 @@ def classify_jobs(root: Path) -> Decision:
             plan = json.loads((job_dir / JOB_MARKER).read_text(encoding="utf-8"))
             if not isinstance(plan, dict) or str(plan.get("job_id") or "").strip() != job_id:
                 raise ValueError("plan job_id does not match directory identity")
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            problems.append(f"{job_id}: job identity invalid: {exc}")
+            continue
+
+        required = ["flow_prompt.txt", "visual_theme_binding.json", "source_evidence.json"]
+        missing = [name for name in required if not (job_dir / name).is_file()]
+        if missing:
+            problems.append(f"{job_id}: missing required artifacts: {missing}")
+            continue
+        try:
             binding = json.loads((job_dir / "visual_theme_binding.json").read_text(encoding="utf-8"))
             prompt_file = job_dir / "flow_prompt_submitted.txt"
             if not prompt_file.is_file():
