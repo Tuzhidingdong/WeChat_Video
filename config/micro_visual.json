@@ -5,7 +5,7 @@
   "session_file": "runtime/browser/Edge_Flow_Session.json",
   "headless": false,
   "download_root": "runtime/downloads/micro_visual",
-  "stop_before_flow_submit": true,
+  "stop_before_flow_submit": false,
   "download_timeout_seconds": 300,
   "size_stability_seconds": 2,
   "ui_ready_timeout_seconds": 30,
@@ -28,7 +28,6 @@
     "download_button": ""
   },
   "minimize_window": true,
-  "job_id_suffix": "prompt_review",
   "article_upstream_daily_runs_dir": "E:\\Agent\\WeChat\\data\\daily_runs",
   "article_publication_evidence_root": "E:\\Agent\\WeChat\\Video\\outputs",
   "article_summary_input_root": "",
