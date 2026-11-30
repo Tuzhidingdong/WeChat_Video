@@ -91,6 +91,7 @@ class _FakeLocator:
         self.download_items = download_items
         self.hovered = False
         self.clicked = 0
+        self.menu_open = False
 
     def locator(self, selector: str):
         assert selector == RESULT_TILE_SELECTOR
@@ -99,9 +100,22 @@ class _FakeLocator:
     def wait_for_timeout(self, ms: int) -> None:
         return None
 
-    def get_by_role(self, role: str, name: str):
-        assert role == "menuitem" and name == "Download"
-        return _FakeMenu(self.download_items)
+    def get_by_role(self, role: str, name: str | None = None, exact: bool = False):
+        if role == "menu":
+            menus = (
+                [_FakeMenu(["Download"] * self.download_items)]
+                if self.menu_open else []
+            )
+            return _FakeRoleItems(menus)
+        if role == "menuitem":
+            names = ["Download"] * self.download_items if self.menu_open else []
+            matches = [
+                _FakeMenuItem()
+                for item_name in names
+                if (item_name == name if exact else str(name) in item_name)
+            ]
+            return _FakeRoleItems(matches)
+        raise AssertionError(role)
 
 
 class _FakeTile:
@@ -139,14 +153,41 @@ class _FakeMenuButton:
 
     def click(self, timeout: int | None = None) -> None:
         self.owner.clicked += 1
+        self.owner.menu_open = True
+
+
+class _FakeMenuItem:
+    def is_visible(self) -> bool:
+        return True
+
+
+class _FakeRoleItems:
+    def __init__(self, items: list[Any]):
+        self.items = items
+
+    def count(self) -> int:
+        return len(self.items)
+
+    def nth(self, index: int) -> Any:
+        return self.items[index]
 
 
 class _FakeMenu:
-    def __init__(self, count: int):
-        self.count_value = count
+    def __init__(self, item_names: list[str], visible: bool = True):
+        self.item_names = item_names
+        self.visible = visible
 
-    def count(self) -> int:
-        return self.count_value
+    def is_visible(self) -> bool:
+        return self.visible
+
+    def get_by_role(self, role: str, *, name: str, exact: bool = False) -> _FakeRoleItems:
+        assert role == "menuitem"
+        matches = [
+            _FakeMenuItem()
+            for item_name in self.item_names
+            if (item_name == name if exact else name in item_name)
+        ]
+        return _FakeRoleItems(matches)
 
 
 def test_result_locator_uses_aria_tile_and_download_menu() -> None:
