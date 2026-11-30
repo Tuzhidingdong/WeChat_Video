@@ -1,0 +1,31 @@
+=== LEDGER / DEDUP / POLICY ===
+runtime/micro_visual_jobs.jsonl exists=True sha=30fe8810cd66ae06add8002593b7ef97bd9592ec736fc682b24d0b4cf3b5a61d
+  {"job_id": "20261130_100000884_0_micro_visual", "created_at": "2026-11-30T17:59:29", "draft_state": "FAILED", "flow_submitted": true, "error": "720p Original size option is not unique"}
+runtime/micro_visual_dedup.jsonl exists=True sha=85d5e5d24d841cb54e29b4925439240a1c08266e49a227e28de47fc69f57f3de
+runtime/micro_visual_history_policy.json exists=False sha=None
+
+=== JOB DIR ===
+exists=True
+  draft_title.txt size=29 sha=00c4dd46131a605195901aad914074ba16ca532c8750222f8f850de4f9402f8d
+  flow_generation_event.json size=818 sha=190e06515676f65aa883f0bb1ba2d2f84add93736589ccc990fed82e7c6377f2
+  flow_prompt.txt size=961 sha=7f9374d6dd44644526447fd8499acfd3ec339c5bfebc2c1c6fed280c0bf606ef
+  flow_submission_pending.json size=414 sha=04296a37db56ef861effd57cd5014c97fa8437d6422ebf8ce049cb7f3d12f758
+  micro_visual_plan.json size=8500 sha=6d0db02418f023e27e82277db6634e71ffc0d48546428abfcd3d58dd4c0d62a6
+  source_evidence.json size=3552 sha=5754977b12cfbc83507ea51b37d61e4d6918359e88d46d612c4779d2e053ae74
+  visual_theme_binding.json size=821 sha=1563448a5d83398d07bf7ea5065b720b994cdc70c3741bc24ed3c61cb714f553
+
+=== MARKERS / DOWNLOAD / GENERATION ===
+flow_submission_pending.json count=1 ["outputs/20261130_100000884_0_micro_visual/flow_submission_pending.json"]
+flow_generation_event.json count=1 ["outputs/20261130_100000884_0_micro_visual/flow_generation_event.json"]
+download_files=1
+article_dir=True
+
+=== PLANNER SESSIONS (tokens only) ===
+  <redacted> text_parts=1
+    summary_title=None claims=8 titles=4 old_narration_fields=False
+  <redacted> text_parts=1
+    summary_title=None claims=0 titles=0 old_narration_fields=False
+
+=== GIT / ORIG ===
+ISO=968fad0618516c89ee46a157276e522c48dd0de0 status=M config/channels_upload.json
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status_count=37

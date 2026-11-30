@@ -1,0 +1,15 @@
+CONFIG flow_reuse_only=True uploader_reuse_only=True minimize=False stop_before_flow=False
+FLOW_PROFILE=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+FLOW_SESSION=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Session.json
+UPLOADER_PROFILE=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+UPLOADER_SESSION=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge_session.json
+UPLOAD_OVERRIDE_KEYS=["edge_profile_dir", "reuse_existing_only", "session_file"]
+FLOW_STRICT pid=23748 port=8811 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+FLOW_CDP=Edg/158.0.4370.45
+IDENTITY={"account_name": "成核生长", "account_id": "<redacted>", "home_url": "https://channels.weixin.qq.com/platform", "create_url": "https://channels.weixin.qq.com/platform/post/create", "session_pid": "<redacted>", "verified": true, "reason": "identity_confirmed_on_platform_home", "login_required": false, "page_url": "https://channels.weixin.qq.com/platform/post/create", "identity_source": "platform_home", "visible_account_name": true, "visible_account_id": true, "create_page_ready": true}
+FLOW_PROC pid=23748 created=/Date(1796004240229)/ profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+UPLOADER_PROC pid=20020 created=/Date(1796007343103)/ profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+FLOW_PAGES=1
+  FLOW_TAB0 url=https://flow.google.com/?pli=1 title=Google Flow – AI creative studio for video, images and custom tools
+UPLOADER_PAGES=1
+  UPLOADER_TAB0 url=https://channels.weixin.qq.com/platform title=视频号助手

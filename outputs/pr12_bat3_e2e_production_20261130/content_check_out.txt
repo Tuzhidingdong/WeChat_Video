@@ -1,0 +1,9 @@
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+DISCOVERY candidates=1 rejected=23 window=2026-11-24..2026-11-30
+CAND {"article_id": "100000884_0", "title": "罗巍晁栋梁团队发文Adv. Mater.：盐效应反常诱导单胶束单层组装筑牢无枝晶界面", "local_date": "2026-11-25", "source_run_id": "20261124T145207-d1e7fee3", "markdown_sha256": "0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2"}
+  slot1_sha=0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2
+PENDING_COUNT=0
+EVENT_COUNT=0
+runtime/micro_visual_jobs.jsonl exists=False sha=None
+runtime/micro_visual_dedup.jsonl exists=False sha=None
+runtime/micro_visual_history_policy.json exists=False sha=None
