@@ -300,6 +300,7 @@ def run_literature_micro_visual(
     submitted = False
     generation_evidence = False
     downloaded_ok = False
+    downloaded_result: dict[str, Any] | None = None
     flow_result_state = "NOT_LOCATED"
     download_state = "NOT_ATTEMPTED"
     failure_stage = "PRE_FLOW"
@@ -480,6 +481,7 @@ def run_literature_micro_visual(
             downloaded = deps["download_result"](
                 controller.page, capture, located, config
             )
+            downloaded_result = downloaded
             downloaded_ok = True
             download_state = "DOWNLOAD_SUCCESS"
             failure_stage = "VIDEO_FINALIZE"
@@ -545,6 +547,8 @@ def run_literature_micro_visual(
             ),
             "downloaded_mp4_path": downloaded["path"],
             "downloaded_mp4_sha256": downloaded["sha256"],
+            "downloaded_resolution_kind": downloaded.get("resolution_kind"),
+            "downloaded_resolution_label": downloaded.get("selected_resolution_label"),
             "draft_state": state,
             "verified_draft": upload.get("verified_draft"),
             "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -622,6 +626,18 @@ def run_literature_micro_visual(
         "upstream_run_id": acquisition.get("run_id"),
         "upstream_acquisition_mode": acquisition.get("acquisition_mode"),
         "flow_generation_event": flow_identity,
+        "downloaded_mp4_path": (
+            downloaded_result.get("path") if downloaded_result else None
+        ),
+        "downloaded_mp4_sha256": (
+            downloaded_result.get("sha256") if downloaded_result else None
+        ),
+        "downloaded_resolution_kind": (
+            downloaded_result.get("resolution_kind") if downloaded_result else None
+        ),
+        "downloaded_resolution_label": (
+            downloaded_result.get("selected_resolution_label") if downloaded_result else None
+        ),
         "error": message,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
