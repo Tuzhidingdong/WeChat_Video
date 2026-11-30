@@ -98,7 +98,22 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
         "description_max_chars": 1000,
         "create_url": "https://channels.weixin.qq.com/platform/post/create",
     }, {}))
-    monkeypatch.setattr(adapter, "load_flow_config", lambda root: {"_uploader_config_override": None})
+    uploader_override = {
+        "edge_profile_dir": "existing-uploader-profile",
+        "session_file": "existing-uploader-session.json",
+        "reuse_existing_only": True,
+    }
+    monkeypatch.setattr(
+        adapter, "load_flow_config",
+        lambda root: {"_uploader_config_override": uploader_override},
+    )
+    monkeypatch.setattr(
+        adapter, "_resolve_uploader_session",
+        lambda root, cfg, override: (
+            lifecycle_order.append("reuse_existing_session")
+            or ({"edge_pid": 20220}, "ws://existing-uploader")
+        ),
+    )
     monkeypatch.setattr(cu, "_resolve_upload_job_identity", lambda root, cfg, sid: (sid, 1))
     monkeypatch.setattr(cu, "_job_path", lambda root, cfg, jid: tmp_path / f"{jid}.json")
     monkeypatch.setattr(cu, "_save_job", lambda path, record: None)
@@ -168,5 +183,5 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     assert set_video_calls == []  # existing uploaded video was reused
     assert result["verified_draft"]["title"] == TITLE
     assert len(identity_checks) == 1
-    assert identity_checks[0]["config_override"] is None
-    assert lifecycle_order == ["restart", "identity_recheck"]
+    assert identity_checks[0]["config_override"] == uploader_override
+    assert lifecycle_order == ["identity_recheck", "reuse_existing_session"]
