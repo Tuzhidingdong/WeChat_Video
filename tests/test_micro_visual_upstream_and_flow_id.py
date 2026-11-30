@@ -53,9 +53,10 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
     }
     evidence = {
         "article_id": "100000764_0", "source_article_sha256": "b" * 64,
-        "selected_sentence": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
+        "selected_title": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
         "draft_title": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
-        "draft_title_sha256": "c" * 64, "selected_sentence_sha256": "d" * 64,
+        "draft_title_sha256": "c" * 64, "selected_title_sha256": "d" * 64,
+        "title_candidate_id": "T1", "selected_title_source": "title_candidates:T1",
         "claim_ids": ["c1"], "source_excerpt": "原始文本",
         "source_excerpt_references": [{"claim_id": "c1", "source_excerpt": "原始文本"}],
     }
@@ -69,7 +70,7 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
             "discovery": {},
         },
         "find_candidate_summaries": lambda *_a, **_k: [{}],
-        "select_sentence": lambda *_a, **_k: evidence,
+        "select_title": lambda *_a, **_k: evidence,
         "extract_visual_theme": lambda *_a, **_k: {
             "candidates": [],
             "selected": {"subject": "suspended droplets", "action": "drift and gather",
@@ -83,7 +84,7 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
             "Generate the video once in a single pass. Do not extend. "
             "Instrumental music only. No human voice."
         ),
-        "dedup_used_keys": lambda _root: {"sentence": set(), "visual_prompt": set(), "scene_recipe": set()},
+        "dedup_used_keys": lambda _root: {"title": set(), "visual_prompt": set(), "scene_recipe": set()},
         "record_dedup": lambda *_a, **_k: None,
         "ensure_session": sentinel("flow_session"),
         "browser": sentinel("flow_browser"),
