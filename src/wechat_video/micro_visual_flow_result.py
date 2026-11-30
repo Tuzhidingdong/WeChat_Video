@@ -6,6 +6,7 @@ result-location state and download state are kept separate.
 """
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,14 @@ RESULT_LOCATED = "RESULT_LOCATED"
 RESULT_NOT_LOCATED = "RESULT_NOT_LOCATED"
 DOWNLOAD_SUCCESS = "DOWNLOAD_SUCCESS"
 DOWNLOAD_FAILED = "DOWNLOAD_FAILED"
+
+# Flow has used both the legacy "720p Original size" label and the newer
+# "1K Original size" label. Match only the native/original-size choice; never
+# match an upscaled option such as "2K Upscaled" or "4K Upscaled".
+ORIGINAL_SIZE_MENU_ITEM = re.compile(
+    r"^(?:(?:\\d+(?:\\.\\d+)?\\s*[kK]|\\d{3,4}\\s*[pP])\\s+)?Original\\s+size$",
+    re.IGNORECASE,
+)
 
 
 class FlowResultError(RuntimeError):
@@ -51,7 +60,7 @@ def _visible_menu_item_matches(page: Any, name: str) -> tuple[list[Any], int]:
     return matches, visible_menu_count
 
 
-def _menu_item_diagnostics(page: Any, name: str) -> dict[str, Any]:
+def _menu_item_diagnostics(page: Any, name: Any) -> dict[str, Any]:
     """Collect menu labels/counts only; never capture prompt or credential data."""
     try:
         page_matches = int(
@@ -96,11 +105,12 @@ def _menu_item_diagnostics(page: Any, name: str) -> dict[str, Any]:
 
 def _wait_for_unique_visible_menu_item(
     page: Any,
-    name: str,
+    name: Any,
     *,
     timeout_ms: int = 8000,
+    diagnostic_label: str | None = None,
 ) -> Any:
-    """Wait for exactly one visible exact-name item in a visible role=menu."""
+    """Wait for exactly one visible exact-name/pattern item in a visible role=menu."""
     timeout_ms = max(1, int(timeout_ms))
     deadline = time.monotonic() + timeout_ms / 1000.0
     last_count = 0
@@ -117,10 +127,11 @@ def _wait_for_unique_visible_menu_item(
             time.sleep(0.05)
 
     diagnostics = _menu_item_diagnostics(page, name)
+    item_label = diagnostic_label or repr(name)
     if last_count > 1:
-        reason = f"ambiguous visible {name!r} items in active Flow menus"
+        reason = f"ambiguous visible {item_label} items in active Flow menus"
     else:
-        reason = f"{name!r} did not become visible in an active Flow menu"
+        reason = f"{item_label} did not become visible in an active Flow menu"
     raise FlowResultError(
         DOWNLOAD_FAILED,
         f"{reason}; visible_match_count={last_count}; diagnostics={diagnostics}",
@@ -246,8 +257,20 @@ def download_generation_result(
     item.click(timeout=10000)
 
     resolution = _wait_for_unique_visible_menu_item(
-        page, "720p Original size", timeout_ms=menu_timeout_ms
+        page,
+        ORIGINAL_SIZE_MENU_ITEM,
+        timeout_ms=menu_timeout_ms,
+        diagnostic_label="Original size option",
     )
+    try:
+        selected_resolution_label = str(resolution.inner_text()).strip()
+    except Exception:  # noqa: BLE001 - use the accessible label when text is unavailable
+        try:
+            selected_resolution_label = str(
+                resolution.get_attribute("aria-label") or "Original size"
+            ).strip()
+        except Exception:
+            selected_resolution_label = "Original size"
 
     timeout_ms = int(float(config.get("download_timeout_seconds", 180)) * 1000)
     try:
@@ -259,7 +282,7 @@ def download_generation_result(
             DOWNLOAD_FAILED, f"no browser download after selecting 720p: {exc}"
         ) from exc
 
-    filename = Path(download.suggested_filename or "flow_720p.mp4").name
+    filename = Path(download.suggested_filename or "flow_original_size.mp4").name
     if not filename.lower().endswith(".mp4") or filename.endswith(".crdownload"):
         raise FlowResultError(DOWNLOAD_FAILED, "download is not a completed MP4")
     target = (job_dir / filename).resolve()
@@ -294,6 +317,8 @@ def download_generation_result(
         "guid": "",
         "size": second,
         "sha256": _sha256(target),
+        "resolution_kind": "ORIGINAL_SIZE",
+        "selected_resolution_label": selected_resolution_label,
     }
 
 
