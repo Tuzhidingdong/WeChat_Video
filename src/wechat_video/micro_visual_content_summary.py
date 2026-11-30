@@ -37,6 +37,15 @@ def _validate_micro_visual_content_contract(
         raise article_source.ArticleSourceError("Article package metadata is missing.")
     article_id = str(article.get("article_id") or "")
     source_sha = str(package.get("markdown_sha256") or "")
+    allowed_fields = {
+        "schema_version", "content_type", "article_id", "source_article_sha256",
+        "core_thesis", "thesis_claim_ids", "claims", "title_candidates",
+    }
+    extra_fields = set(summary) - allowed_fields
+    if extra_fields:
+        raise article_source.ArticleSourceError(
+            f"BAT 3 content brief contains unsupported fields: {sorted(extra_fields)}"
+        )
     if summary.get("schema_version") != 2:
         raise article_source.ArticleSourceError("BAT 3 summary schema_version must be 2.")
     if str(summary.get("content_type") or "") != CONTENT_TYPE:
