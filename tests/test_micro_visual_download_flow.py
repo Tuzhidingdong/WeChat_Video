@@ -1,4 +1,4 @@
-"""Real-UI-step tests for Flow download: Hover -> More -> Download -> 720p."""
+"""Real-UI-step tests for Flow download: card menu -> Download -> 720p."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,30 +8,62 @@ import pytest
 
 from wechat_video.micro_visual_download import DownloadCapture
 from wechat_video.micro_visual_flow_result import (
-    FlowResultError, RESULT_LOCATED, download_generation_result,
+    DOWNLOAD_FAILED,
+    FlowResultError,
+    RESULT_LOCATED,
+    classify_states,
+    download_generation_result,
 )
 
 
 class _FakeElement:
-    def __init__(self, owner: "_FakePage", name: str):
+    def __init__(self, owner: "_FakePage", name: str, on_click=None, visible: bool = True):
         self.owner = owner
         self.name = name
+        self.on_click = on_click
+        self.visible = visible
+
+    def is_visible(self) -> bool:
+        return self.visible
 
     def click(self, timeout: int | None = None) -> None:
         self.owner.clicks.append(self.name)
+        if self.on_click:
+            self.on_click()
 
 
-class _FakeElements:
-    def __init__(self, owner: "_FakePage", names: list[str]):
-        self.owner = owner
-        self.names = names
+class _FakeItems:
+    def __init__(self, items: list[Any]):
+        self.items = items
 
     def count(self) -> int:
-        return len(self.names)
+        return len(self.items)
 
-    @property
-    def first(self) -> _FakeElement:
-        return _FakeElement(self.owner, self.names[0])
+    def nth(self, index: int) -> Any:
+        return self.items[index]
+
+
+class _FakeMenu:
+    def __init__(self, owner: "_FakePage", items: list[str], *, visible: bool = True):
+        self.owner = owner
+        self.item_names = list(items)
+        self.visible = visible
+
+    def is_visible(self) -> bool:
+        return self.visible
+
+    def get_by_role(self, role: str, *, name: str, exact: bool = False) -> _FakeItems:
+        assert role == "menuitem"
+        items = []
+        for item_name in self.item_names:
+            matches = item_name == name if exact else name in item_name
+            if matches:
+                items.append(_FakeElement(
+                    self.owner,
+                    item_name,
+                    on_click=self.owner._click_menu_item(item_name),
+                ))
+        return _FakeItems(items)
 
 
 class _FakeDownload:
@@ -60,30 +92,87 @@ class _FakeContext:
 
 
 class _FakePage:
-    def __init__(self, *, mp4: bytes, filename: str = "flow_720p.mp4", fail: bool = False):
+    def __init__(
+        self,
+        *,
+        mp4: bytes,
+        filename: str = "flow_720p.mp4",
+        fail: bool = False,
+        resolution_items: list[str] | None = None,
+        hidden_resolution_menus: int = 0,
+        reveal_after_waits: int = 0,
+    ):
         self.clicks: list[str] = []
         self.events: list[str] = []
         self.fail = fail
+        self.wait_calls = 0
+        self.reveal_after_waits = reveal_after_waits
+        self.pending_resolution_items = list(
+            resolution_items if resolution_items is not None else ["720p Original size"]
+        )
+        self.hidden_resolution_menus = hidden_resolution_menus
+        self.menus = [_FakeMenu(self, ["Download"])]
         self.source = Path("source.mp4")
         self.source.write_bytes(mp4)
         self.download = _FakeDownload(self.source)
         self.download.suggested_filename = filename
-        self.filename = filename
 
-    def get_by_role(self, role: str, name: str) -> _FakeElements:
-        if role == "menuitem" and name == "Download":
-            return _FakeElements(self, ["Download"])
-        if role == "menuitem" and name == "720p Original size":
-            return _FakeElements(self, ["720p Original size"])
-        return _FakeElements(self, [])
+    def _click_menu_item(self, name: str):
+        if name == "Download":
+            def switch() -> None:
+                self.menus = [_FakeMenu(self, [])]
+                if self.reveal_after_waits == 0:
+                    self._show_resolution_menus()
+            return switch
+        return None
+
+    def _show_resolution_menus(self) -> None:
+        self.menus = [_FakeMenu(self, self.pending_resolution_items)]
+        self.menus.extend(
+            _FakeMenu(self, ["720p Original size"], visible=False)
+            for _ in range(self.hidden_resolution_menus)
+        )
+
+    def get_by_role(self, role: str, *, name: str | None = None, exact: bool = False):
+        if role == "menu":
+            return _FakeItems(self.menus)
+        if role == "menuitem":
+            names = [
+                item
+                for menu in self.menus
+                for item in menu.item_names
+                if (item == name if exact else str(name) in item)
+            ]
+            names.extend(
+                ["720p Original size"] * self.hidden_resolution_menus
+                if name == "720p Original size" else []
+            )
+            return _FakeItems([_FakeElement(self, item) for item in names])
+        raise AssertionError(role)
 
     def expect_download(self, timeout: int) -> _FakeContext:
         if self.fail:
             raise RuntimeError("timeout")
         return _FakeContext(self)
 
+    def evaluate(self, script: str) -> dict[str, Any]:
+        visible = [menu for menu in self.menus if menu.visible]
+        return {
+            "visible_menu_count": len(visible),
+            "visible_menus": [
+                {"index": i, "items": menu.item_names}
+                for i, menu in enumerate(visible)
+            ],
+        }
+
     def wait_for_timeout(self, ms: int) -> None:
-        return None
+        self.wait_calls += 1
+        if (
+            self.reveal_after_waits
+            and self.wait_calls >= self.reveal_after_waits
+            and all("720p Original size" not in menu.item_names for menu in self.menus)
+        ):
+            self._show_resolution_menus()
 
 
 class _FakeCapture:
@@ -100,15 +189,19 @@ def _mp4() -> bytes:
     return b"\x00\x00\x00\x18ftypmp42" + b"x" * 120
 
 
-def _config() -> dict[str, Any]:
-    return {"download_timeout_seconds": 5, "size_stability_seconds": 0}
+def _config(**overrides: Any) -> dict[str, Any]:
+    return {
+        "download_timeout_seconds": 5,
+        "download_menu_item_timeout_ms": 30,
+        "size_stability_seconds": 0,
+        **overrides,
+    }
 
 
 def test_download_requires_720p_after_listener(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4())
-    capture = _FakeCapture(tmp_path)
     result = download_generation_result(
-        page, capture, {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
     assert page.events == ["listener_registered"]
     assert page.clicks == ["Download", "720p Original size"]
@@ -117,29 +210,75 @@ def test_download_requires_720p_after_listener(tmp_path: Path) -> None:
     assert (tmp_path / "flow_720p.mp4").is_file()
 
 
+def test_720p_menu_item_waits_for_async_menu_render(tmp_path: Path) -> None:
+    page = _FakePage(mp4=_mp4(), reveal_after_waits=2)
+    result = download_generation_result(
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+    )
+    assert page.wait_calls >= 2
+    assert result["state"] == "DOWNLOAD_SUCCESS"
+    assert page.clicks.count("720p Original size") == 1
+
+
+def test_hidden_stale_720p_items_do_not_create_false_ambiguity(tmp_path: Path) -> None:
+    page = _FakePage(mp4=_mp4(), hidden_resolution_menus=2)
+    result = download_generation_result(
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+    )
+    assert result["state"] == "DOWNLOAD_SUCCESS"
+    assert page.clicks.count("720p Original size") == 1
+
+
+def test_download_fails_closed_when_720p_item_is_absent(tmp_path: Path) -> None:
+    page = _FakePage(mp4=_mp4(), resolution_items=[])
+    with pytest.raises(FlowResultError, match="did not become visible") as exc:
+        download_generation_result(
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        )
+    assert exc.value.state == DOWNLOAD_FAILED
+    assert page.clicks == ["Download"]
+
+
+def test_download_fails_closed_when_active_menu_has_duplicate_720p_items(tmp_path: Path) -> None:
+    page = _FakePage(
+        mp4=_mp4(),
+        resolution_items=["720p Original size", "720p Original size"],
+    )
+    with pytest.raises(FlowResultError, match="ambiguous visible") as exc:
+        download_generation_result(
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        )
+    assert exc.value.state == DOWNLOAD_FAILED
+    assert page.clicks == ["Download"]
+    assert "page_exact_role_matches" in str(exc.value)
+
+
 def test_download_fails_closed_without_browser_download_event(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4(), fail=True)
-    capture = _FakeCapture(tmp_path)
     with pytest.raises(FlowResultError) as exc:
-        download_generation_result(page, capture, {"state": RESULT_LOCATED}, _config())
-    assert exc.value.state == "DOWNLOAD_FAILED"
-    assert page.clicks == ["Download"]  # no 720p click after listener failure
+        download_generation_result(
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        )
+    assert exc.value.state == DOWNLOAD_FAILED
+    assert page.clicks == ["Download"]
 
 
 def test_stale_file_is_not_current_result(tmp_path: Path) -> None:
     stale = tmp_path / "old_run.mp4"
     stale.write_bytes(b"old")
     page = _FakePage(mp4=_mp4(), filename="flow_new.mp4")
-    capture = _FakeCapture(tmp_path)
-    result = download_generation_result(page, capture, {"state": RESULT_LOCATED}, _config())
+    result = download_generation_result(
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+    )
     assert result["filename"] == "flow_new.mp4"
-    assert stale.read_bytes() == b"old"  # unrelated old file untouched
+    assert stale.read_bytes() == b"old"
 
 
 def test_no_duplicate_720p_click(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4())
-    capture = _FakeCapture(tmp_path)
-    download_generation_result(page, capture, {"state": RESULT_LOCATED}, _config())
+    download_generation_result(
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+    )
     assert page.clicks.count("720p Original size") == 1
 
 
@@ -157,7 +296,56 @@ def test_cdp_saved_file_is_accepted_when_save_as_raises(tmp_path: Path) -> None:
         raise RuntimeError("artifact already consumed by CDP")
 
     page.download.save_as = save_then_raise  # type: ignore[assignment]
-    result = download_generation_result(page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config())
+    result = download_generation_result(
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+    )
     assert result["state"] == "DOWNLOAD_SUCCESS"
     assert result["filename"] == "cdp_saved.mp4"
     assert result["sha256"]
+
+
+def test_generation_and_download_states_remain_independent() -> None:
+    states = classify_states(
+        submitted=True,
+        generation_evidence=True,
+        downloaded=False,
+        draft_saved=False,
+    )
+    assert states["flow_submission_state"] == "SUBMITTED"
+    assert states["flow_generation_state"] == "GENERATED_WITH_EVIDENCE"
+    assert states["download_state"] == DOWNLOAD_FAILED
+
+    no_result = classify_states(
+        submitted=True,
+        generation_evidence=False,
+        downloaded=False,
+        draft_saved=False,
+    )
+    assert no_result["flow_generation_state"] == "SUBMITTED_UNVERIFIED"
+    assert no_result["download_state"] == "NOT_ATTEMPTED"
+
+
+def test_download_error_is_not_recorded_as_flow_platform_error(tmp_path: Path) -> None:
+    from wechat_video.micro_visual_flow_identity import FlowGenerationCapture
+
+    page = type("Page", (), {"url": "https://flow.google.com/project/test"})()
+    capture = FlowGenerationCapture(
+        page,
+        tmp_path,
+        {"model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16",
+         "resolution": "720p", "output_count": 1},
+        "test prompt",
+    )
+    event = capture.finalize(
+        "FAILED",
+        error="720p item absent",
+        result_state="RESULT_LOCATED",
+        download_state="DOWNLOAD_FAILED",
+        failure_stage="DOWNLOAD",
+    )
+    assert event["flow_generation_status"] == "FAILED"
+    assert event["flow_platform_error"] is None
+    assert event["flow_result_state"] == "RESULT_LOCATED"
+    assert event["flow_download_state"] == "DOWNLOAD_FAILED"
+    assert event["flow_failure_stage"] == "DOWNLOAD"
+    assert event["workflow_error"] == "720p item absent"

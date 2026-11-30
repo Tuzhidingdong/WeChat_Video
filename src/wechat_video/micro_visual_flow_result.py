@@ -26,6 +26,107 @@ class FlowResultError(RuntimeError):
         self.state = state
 
 
+
+def _visible_menu_item_matches(page: Any, name: str) -> tuple[list[Any], int]:
+    """Return exact, visible menu items only from visible menu containers."""
+    matches: list[Any] = []
+    visible_menu_count = 0
+    try:
+        menus = page.get_by_role("menu")
+        for menu_index in range(int(menus.count())):
+            menu = menus.nth(menu_index)
+            try:
+                if not menu.is_visible():
+                    continue
+                visible_menu_count += 1
+                items = menu.get_by_role("menuitem", name=name, exact=True)
+                for item_index in range(int(items.count())):
+                    item = items.nth(item_index)
+                    if item.is_visible():
+                        matches.append(item)
+            except Exception:  # noqa: BLE001 - transient menus are retried by caller
+                continue
+    except Exception:  # noqa: BLE001 - missing menu role fails closed
+        return [], visible_menu_count
+    return matches, visible_menu_count
+
+
+def _menu_item_diagnostics(page: Any, name: str) -> dict[str, Any]:
+    """Collect menu labels/counts only; never capture prompt or credential data."""
+    try:
+        page_matches = int(
+            page.get_by_role("menuitem", name=name, exact=True).count()
+        )
+    except Exception:
+        page_matches = -1
+    snapshot: dict[str, Any] = {}
+    script = """() => {
+      const visible = (el) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return rect.width > 0 && rect.height > 0 &&
+          style.visibility !== 'hidden' && style.display !== 'none';
+      };
+      const menus = [...document.querySelectorAll('[role="menu"]')].filter(visible);
+      return {
+        visible_menu_count: menus.length,
+        visible_menus: menus.slice(0, 8).map((menu, index) => ({
+          index,
+          items: [...menu.querySelectorAll('[role="menuitem"]')]
+            .filter(visible).slice(0, 20)
+            .map(item => (item.innerText || item.getAttribute('aria-label') || '')
+              .trim().slice(0, 120))
+        }))
+      };
+    }"""
+    try:
+        value = page.evaluate(script)
+        if isinstance(value, dict):
+            snapshot = value
+    except Exception as exc:  # noqa: BLE001 - diagnostics must not mask the failure
+        snapshot = {"dom_snapshot_error": type(exc).__name__}
+    matches, visible_menu_count = _visible_menu_item_matches(page, name)
+    return {
+        "page_exact_role_matches": page_matches,
+        "visible_menu_count": visible_menu_count,
+        "visible_match_count": len(matches),
+        **snapshot,
+    }
+
+
+def _wait_for_unique_visible_menu_item(
+    page: Any,
+    name: str,
+    *,
+    timeout_ms: int = 8000,
+) -> Any:
+    """Wait for exactly one visible exact-name item in a visible role=menu."""
+    timeout_ms = max(1, int(timeout_ms))
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    last_count = 0
+    while True:
+        matches, _visible_menu_count = _visible_menu_item_matches(page, name)
+        last_count = len(matches)
+        if last_count == 1:
+            return matches[0]
+        if time.monotonic() >= deadline:
+            break
+        try:
+            page.wait_for_timeout(min(200, max(1, int((deadline - time.monotonic()) * 1000))))
+        except Exception:  # noqa: BLE001 - fallback for limited Playwright wrappers
+            time.sleep(0.05)
+
+    diagnostics = _menu_item_diagnostics(page, name)
+    if last_count > 1:
+        reason = f"ambiguous visible {name!r} items in active Flow menus"
+    else:
+        reason = f"{name!r} did not become visible in an active Flow menu"
+    raise FlowResultError(
+        DOWNLOAD_FAILED,
+        f"{reason}; visible_match_count={last_count}; diagnostics={diagnostics}",
+    )
+
+
 def locate_generation_result(
     page: Any,
     config: dict[str, Any],
@@ -76,16 +177,22 @@ def locate_generation_result(
                     page.wait_for_timeout(2000)
                     continue
                 menu.first.click(timeout=8000)
-                item = page.get_by_role("menuitem", name="Download")
-                if item.count() == 1:
+                try:
+                    _wait_for_unique_visible_menu_item(
+                        page, "Download",
+                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                    )
+                except FlowResultError as exc:
+                    last_reason = str(exc)
+                else:
                     return {
                         "state": RESULT_LOCATED,
                         "tile_selector": GENERIC_TILE_SELECTOR,
                         "tile_index": matched_index,
                         "tile_aria": tile.get_attribute("aria-label"),
                         "download_menu_item": "Download",
+                        "menu_scope": "unique_visible_role_menu",
                     }
-                last_reason = "Download menu item missing"
             except Exception as exc:
                 last_reason = f"tile interaction failed: {exc}"
         elif count == 1:
@@ -94,15 +201,21 @@ def locate_generation_result(
             menu = tile.locator('button[aria-label="More options"]')
             if menu.count() == 1 and menu.first.is_visible():
                 menu.first.click(timeout=8000)
-                item = page.get_by_role("menuitem", name="Download")
-                if item.count() == 1:
+                try:
+                    _wait_for_unique_visible_menu_item(
+                        page, "Download",
+                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                    )
+                except FlowResultError as exc:
+                    last_reason = str(exc)
+                else:
                     return {
                         "state": RESULT_LOCATED,
                         "tile_selector": RESULT_TILE_SELECTOR,
                         "tile_label": "Create microscopic video with text",
                         "download_menu_item": "Download",
+                        "menu_scope": "unique_visible_role_menu",
                     }
-                last_reason = "Download menu item missing"
             else:
                 last_reason = "More options control hidden"
         elif count > 1:
@@ -117,29 +230,29 @@ def download_generation_result(
     located: dict[str, Any],
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    """Follow the real UI: Download -> 720p Original size -> Playwright download.
+    """Follow the real UI: Download -> active-menu 720p -> Playwright download.
 
-    The download listener is registered before selecting 720p, which is the
-    action that actually starts the browser download.
+    Each action is exact-name, visible, scoped to a visible role=menu, and
+    awaited. The listener is registered before the single 720p click.
     """
     if located.get("state") != RESULT_LOCATED:
         raise FlowResultError(DOWNLOAD_FAILED, "no confirmed result to download")
     job_dir: Path = capture.job_dir
     before_files = {p.name for p in job_dir.iterdir() if p.is_file()}
-    item = page.get_by_role("menuitem", name="Download")
-    if item.count() != 1:
-        raise FlowResultError(DOWNLOAD_FAILED, "download menu item is no longer unique")
-    item.first.click(timeout=10000)
-    page.wait_for_timeout(500)
+    menu_timeout_ms = int(config.get("download_menu_item_timeout_ms", 8000))
+    item = _wait_for_unique_visible_menu_item(
+        page, "Download", timeout_ms=menu_timeout_ms
+    )
+    item.click(timeout=10000)
 
-    resolution = page.get_by_role("menuitem", name="720p Original size")
-    if resolution.count() != 1:
-        raise FlowResultError(DOWNLOAD_FAILED, "720p Original size option is not unique")
+    resolution = _wait_for_unique_visible_menu_item(
+        page, "720p Original size", timeout_ms=menu_timeout_ms
+    )
 
     timeout_ms = int(float(config.get("download_timeout_seconds", 180)) * 1000)
     try:
         with page.expect_download(timeout=timeout_ms) as download_info:
-            resolution.first.click(timeout=10000)
+            resolution.click(timeout=10000)
         download = download_info.value
     except Exception as exc:  # noqa: BLE001 - fail closed, never retry the click
         raise FlowResultError(
@@ -194,6 +307,9 @@ def classify_states(
             "GENERATED_WITH_EVIDENCE" if generation_evidence else
             "SUBMITTED_UNVERIFIED" if submitted else "NOT_SUBMITTED"
         ),
-        "download_state": DOWNLOAD_SUCCESS if downloaded else DOWNLOAD_FAILED,
+        "download_state": (
+            DOWNLOAD_SUCCESS if downloaded else
+            DOWNLOAD_FAILED if generation_evidence else "NOT_ATTEMPTED"
+        ),
         "draft_state": "DRAFT_SAVED" if draft_saved else "NOT_SAVED",
     }

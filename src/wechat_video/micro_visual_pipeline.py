@@ -298,6 +298,11 @@ def run_literature_micro_visual(
         return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason=f"run directory already exists: {job_id}")
 
     submitted = False
+    generation_evidence = False
+    downloaded_ok = False
+    flow_result_state = "NOT_LOCATED"
+    download_state = "NOT_ATTEMPTED"
+    failure_stage = "PRE_FLOW"
     flow_identity: dict[str, Any] = {}
     identity_capture: Any = None
     identity: dict[str, Any] | None = None
@@ -447,31 +452,37 @@ def run_literature_micro_visual(
             guard_before_submit(
                 run_dir, job_id=job_id, run_id=run_id, prompt=prompt
             )
+            failure_stage = "FLOW_SUBMISSION"
             submission = deps["submit"](controller.page, config, prompt)
             submitted = True
             flow_identity = identity_capture.capture(
                 "SUBMITTED", submitted_at=datetime.now().isoformat(timespec="seconds")
             )
+            failure_stage = "FLOW_RESULT"
             located = deps["locate_result"](
                 controller.page, config,
                 timeout_seconds=float(config.get("result_locate_timeout_seconds", 300)),
                 expected_prompt=prompt,
             )
             if located.get("state") != "RESULT_LOCATED":
-                platform_error = str(located.get("reason") or "")
-                flow_identity = identity_capture.finalize(
-                    "BLOCKED_FLOW_DOWNLOAD", error=platform_error
-                )
+                flow_result_state = "RESULT_NOT_LOCATED"
                 raise FlowResultError(
                     "BLOCKED_FLOW_DOWNLOAD",
                     f"generation submitted but result not located: {located.get('reason')}",
                 )
+            generation_evidence = True
+            flow_result_state = "RESULT_LOCATED"
+            failure_stage = "DOWNLOAD"
+            download_state = "PENDING"
             job_dir = deps["prepare_dir"](root, config, job_id)
             capture = deps["capture"](controller.page, job_dir)
             capture.install()
             downloaded = deps["download_result"](
                 controller.page, capture, located, config
             )
+            downloaded_ok = True
+            download_state = "DOWNLOAD_SUCCESS"
+            failure_stage = "UPLOAD"
         original = run_dir / "flow_original.mp4"
         final = run_dir / "final.mp4"
         shutil.copy2(downloaded["path"], original)
@@ -495,7 +506,11 @@ def run_literature_micro_visual(
             else "FAILED_DRAFT_SAVE"
         )
         if identity_capture is not None:
-            flow_identity = identity_capture.finalize(state)
+            flow_identity = identity_capture.finalize(
+                state,
+                result_state=flow_result_state,
+                download_state=download_state,
+            )
         record = {
             "job_id": job_id,
             "article_id": evidence["article_id"],
@@ -569,9 +584,17 @@ def run_literature_micro_visual(
         if state not in STATUSES:
             state = "FAILED"
         message = str(exc)
+    if failure_stage == "DOWNLOAD" and not downloaded_ok:
+        download_state = "DOWNLOAD_FAILED"
     if identity_capture is not None:
         try:
-            flow_identity = identity_capture.finalize(state, error=message)
+            flow_identity = identity_capture.finalize(
+                state,
+                error=message,
+                result_state=flow_result_state,
+                download_state=download_state,
+                failure_stage=failure_stage,
+            )
         except Exception:  # noqa: BLE001 - ledger write must still happen
             pass
     record = {
@@ -584,10 +607,13 @@ def run_literature_micro_visual(
         "flow_submitted": submitted,
         **classify_states(
             submitted=submitted,
-            generation_evidence=state == DRAFT_SAVED,
-            downloaded=state == DRAFT_SAVED,
+            generation_evidence=generation_evidence,
+            downloaded=downloaded_ok,
             draft_saved=state == DRAFT_SAVED,
         ),
+        "flow_result_state": flow_result_state,
+        "download_state": download_state,
+        "failure_stage": failure_stage,
         "draft_state": state,
         "visual_prompt_sha256": visual_hash,
         "scene_recipe_sha256": recipe_hash,
