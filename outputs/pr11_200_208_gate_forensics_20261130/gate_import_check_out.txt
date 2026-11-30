@@ -1,0 +1,27 @@
+PYTHONDONTWRITEBYTECODE=1
+PYTHONPATH=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src
+sys.path[:6]=["<redacted>", "<redacted>", "D:\\Anaconda\\python312.zip", "D:\\Anaconda\\DLLs", "D:\\Anaconda\\Lib", "D:\\Anaconda"]
+MODULE wechat_video __file__=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\__init__.py
+MODULE wechat_video.planner_output_schema __file__=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\planner_output_schema.py
+MODULE wechat_video.micro_visual_article_source __file__=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\micro_visual_article_source.py
+MODULE wechat_video.micro_visual_content_summary __file__=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\micro_visual_content_summary.py
+FUNC validate_planner_output co_filename=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\planner_output_schema.py line=82
+MVA imported validate_planner_output co_filename=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\planner_output_schema.py line=82
+MVA validate name=validate_planner_output
+FUNC _production_han_bounds co_filename=D:\Anaconda\Lib\contextlib.py
+FUNC _literature_prompt co_filename=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\micro_visual_article_source.py
+CONST _MIN=222 _MAX=235
+CJK_RE=[\u3400-\u4dbf\u4e00-\u9fff]
+SHA src/wechat_video/planner_output_schema.py=693a7cab96e2d79837b1db3c992c61b9caa4297698d0662c578f083c98fad271
+SHA src/wechat_video/micro_visual_article_source.py=ba18554a3698b42e94898934bdfc0cb24fbd9d596147eb2307d209bc6c45bf8d
+SHA src/wechat_video/micro_visual_content_summary.py=52120ae989526d5d19158cc8ac388df2e423e513005101b562291e6520f1f8d8
+BLOB src/wechat_video/planner_output_schema.py=d91680fdfa173b8cdf88db935bdb4f108af6cfd2
+BLOB src/wechat_video/micro_visual_article_source.py=0410dafde879b4313259f1673edb143a99a7b085
+BLOB src/wechat_video/micro_visual_content_summary.py=af90a80c90ebef96cbb39be5d74bde6d71fbefc5
+
+=== site-packages .pth / editable link files ===
+ __editable__.wechat_video_slice_a-0.1.0.pth <contains path> lines=1
+ __editable__.wechat_video_slice_a-0.1.0.pth (file)
+ wechat_video_slice_a-0.1.0.dist-info (dir)
+
+=== shadow copies with same basename outside src ===

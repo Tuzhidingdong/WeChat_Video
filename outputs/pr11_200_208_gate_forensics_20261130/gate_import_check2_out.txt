@@ -1,0 +1,9 @@
+_production_han_bounds wrapped co_filename=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\micro_visual_article_source.py
+_production_han_bounds wrapped firstline=149
+validate_planner_output module via mva=wechat_video.planner_output_schema
+PTH_LINES=1
+PTH_RAW=E:\Agent\WeChat\Video\src
+AGENT 21: - Target 200-208 Chinese Han characters in spoken_text, suitable for a 58-62 second programme under the supplied production timing.
+AGENT 25: Return exactly the JSON schema requested in the prompt. Keep the Han-character budget strictly within 200-208.
+MCS 165: if not 150 <= spoken_cjk <= 360:
+MCS 167: f"Spoken script has {spoken_cjk} Chinese characters; expected 150-360 for a one-minute cut."
