@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from wechat_video import article_summary, tts_provider
+from wechat_video import article_source, article_summary, tts_provider
 from wechat_video.micro_visual_content_summary import (
     SUMMARY_TYPE, MicroVisualContentSummaryError, generate_content_only_summary,
     validate_content_summary, verify_run_binding,
@@ -139,3 +139,65 @@ def test_old_summary_is_never_reused_as_this_run(tmp_path: Path) -> None:
             ROOT, article_dir=ARTICLE_DIR, summary_path=summary_path,
             output_root=output_root, run_id="new-run", source_metadata=SOURCE_META,
         )
+
+
+def test_legacy_quote_beat_does_not_gate_micro_visual_but_bat2_validator_stays_strict(
+    tmp_path: Path,
+) -> None:
+    summary_path, output_root = _fixture(tmp_path)
+    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    quote_beat = next(
+        item for item in data["beats"]
+        if isinstance(item, dict) and item.get("beat_id") == "B06"
+    )
+    assert quote_beat.get("kind") == "quote"
+    quote_beat["quote"] = (
+        "计算结果显示，Sn²⁺在2DMeso-PDA纳米片上的吸附能为−6.06 eV，"
+        "显著强于其在裸Sn上的吸附能（−0.23 eV）"
+    )
+    summary_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    package = load_article_package(ARTICLE_DIR)
+
+    # BAT 3 consumes verified claims and speech units, not BAT 2's quote beat.
+    qa = validate_content_summary(
+        package, data, run_id=RUN_ID, source_metadata=SOURCE_META
+    )
+    assert qa["status"] == "PASS"
+    assert any(
+        item["check"] == "micro_visual_content_contract"
+        and item["status"] == "PASS"
+        for item in qa["checks"]
+    )
+
+    # BAT 2's established validator remains strict and unchanged.
+    with pytest.raises(
+        article_source.ArticleSourceError,
+        match="B06 quote is not an exact excerpt from article.md",
+    ):
+        article_source.validate_article_summary(package, data)
+
+    # The actual BAT 3 content-only writer follows its own contract.
+    run_dir = generate_content_only_summary(
+        ROOT, article_dir=ARTICLE_DIR, summary_path=summary_path,
+        output_root=output_root, run_id=RUN_ID, source_metadata=SOURCE_META,
+    )
+    persisted_qa = json.loads(
+        (run_dir / "content_qa_report.json").read_text(encoding="utf-8")
+    )
+    assert persisted_qa["status"] == "PASS"
+    assert (run_dir / "summary.json").read_bytes() == summary_path.read_bytes()
+
+
+def test_micro_visual_content_contract_still_blocks_unlinked_speech_claims(
+    tmp_path: Path,
+) -> None:
+    summary_path, _output_root = _fixture(tmp_path)
+    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    data["speech_units"][0]["claim_ids"] = ["UNKNOWN_CLAIM"]
+    qa = validate_content_summary(load_article_package(ARTICLE_DIR), data)
+    assert qa["status"] == "FAIL"
+    assert any(
+        item["check"] == "micro_visual_content_contract"
+        and item["status"] == "FAIL"
+        for item in qa["checks"]
+    )
