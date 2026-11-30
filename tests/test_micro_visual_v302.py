@@ -127,15 +127,20 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
         "upload_complete": False,
     })
     monkeypatch.setattr(adapter, "_require_bound_page", lambda binding, sel: binding["page"])
+    lifecycle_order: list[str] = []
     monkeypatch.setattr(
         adapter, "restart_upload_browser",
-        lambda root, cfg, override: {"closed_pids": [], "new_pid": None, "websocket": "ws"},
+        lambda root, cfg, override: (
+            lifecycle_order.append("restart")
+            or {"closed_pids": [], "new_pid": None, "websocket": "ws"}
+        ),
     )
     identity_checks: list[dict[str, Any]] = []
     monkeypatch.setattr(
         adapter, "verify_uploader_identity",
         lambda root, config_override=None: (
-            identity_checks.append({"root": root, "config_override": config_override})
+            lifecycle_order.append("identity_recheck")
+            or identity_checks.append({"root": root, "config_override": config_override})
             or {
                 "verified": True,
                 "account_name": "成核生长",
@@ -162,5 +167,6 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     assert filled == [("title_input", TITLE), ("description_input", TITLE)]
     assert set_video_calls == []  # existing uploaded video was reused
     assert result["verified_draft"]["title"] == TITLE
-    assert len(identity_checks) == 1  # identity is reconfirmed after browser lifecycle
+    assert len(identity_checks) == 1
     assert identity_checks[0]["config_override"] is None
+    assert lifecycle_order == ["restart", "identity_recheck"]
