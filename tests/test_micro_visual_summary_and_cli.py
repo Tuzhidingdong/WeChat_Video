@@ -149,12 +149,13 @@ def _make_deps(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
 
     def upload(_project_root: Path, _run_dir: Path, evidence: dict[str, Any]):
         calls["upload_evidence"] = evidence
+        title = str(evidence["draft_title"])
         return {
             "state": DRAFT_SAVED,
-            "title": DRAFT_TITLE,
+            "title": title,
             "verified_draft": {
-                "title": DRAFT_TITLE,
-                "row_text": DRAFT_TITLE + " 草稿",
+                "title": title,
+                "row_text": title + " 草稿",
                 "draft_list_url": "https://example.invalid/drafts",
             },
         }
@@ -274,6 +275,18 @@ def test_pipeline_saves_one_draft_from_independent_title_candidate(tmp_path: Pat
     record = json.loads((tmp_path / "runtime" / "micro_visual_jobs.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert record["selected_title"] == DRAFT_TITLE
     assert record["selected_title_sha256"] == title_key(ARTICLE_ID, SOURCE_SHA, DRAFT_TITLE)
+
+
+def test_configured_title_must_match_a_source_linked_candidate(tmp_path: Path) -> None:
+    _write_summary_run(tmp_path)
+    deps, calls = _make_deps(tmp_path)
+    deps["load_config"] = lambda _root: {**FLOW_CONFIG, "draft_title_override": TITLE_A}
+    result = run_literature_micro_visual(tmp_path, deps=deps)
+
+    assert result["state"] == DRAFT_SAVED
+    assert result["draft_title"] == TITLE_A
+    assert calls["upload_evidence"]["claim_ids"] == ["c1"]
+    assert calls["upload_evidence"]["title_candidate_id"] == "T1"
 
 
 def test_pipeline_skips_when_title_claim_binding_is_invalid(tmp_path: Path) -> None:
