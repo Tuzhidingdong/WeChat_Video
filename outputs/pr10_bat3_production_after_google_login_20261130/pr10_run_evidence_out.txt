@@ -1,0 +1,44 @@
+=== STATE ===
+browser_cleanup=[{"label": "flow", "pid": 23748, "closed": false, "reason": "reused_or_unchanged_session"}, {"label": "uploader", "pid": 20220, "closed": false, "reason": "reused_or_unchanged_session"}]
+draft_title=null
+exit_code=2
+message="[统一入口:new] 未找到合格文章或来源校验失败，流程停止；未回退使用旧文章。 决策原因：no safe unfinished job; starting a full new production run"
+run_id="mv-20261130103057-e8837ddc"
+state="BLOCKED_ARTICLE_SOURCE"
+success=false
+unified_ignored_history_job_ids=[]
+unified_job_id=null
+unified_mode="new"
+unified_quarantined_jobs=[]
+unified_reason="no safe unfinished job; starting a full new production run"
+unified_superseded_job_ids=[]
+verified_draft=null
+
+=== LEDGER ===
+ledger_sha=856460a21f15a7098d268e80462c38724660a528f29082e3622c73ae80a4fb32
+{"job_id": "ARTICLE_SOURCE", "created_at": "2026-11-30T10:38:14", "draft_state": "BLOCKED_ARTICLE_SOURCE", "error": "planner output rejected: B06 quote is not an exact excerpt from article.md."}
+
+=== ARTICLE PACKAGE ===
+exists=True
+  article.json sha=bdabb4b4f52ca5fc73eccbd613f602f9c51a972486b43e1dd3110ea1572017c9
+  article.md sha=0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2
+  images/IMG01.png sha=0f1afa8bc9b4a49f92acc99dd1520736a3b4ed6c01c936eec4fcb98312e77f60
+  images/IMG02.png sha=a96cbfdb01bd27dc20575d1ae7f0a272515ecdd1601a5730ecca08da31b1aca5
+  images/IMG03.png sha=9622b044d0dd3bc7fa39af1cb0e490cb441ffe7e6007b73ace38eb31904891d9
+  images/IMG04.png sha=5cd5624851bb15e1a78bbb9c3d94dc179809c39166f72597a80aafcd11a8046d
+  images/IMG05.png sha=4578139bcb61215a78f81b0d298aff7d6453ef1277ef67d6b37b408f29cf43d5
+  images.json sha=15537bd84a345ee9fcac6c70354b9454b7d7d73539c12af90107763867213743
+
+=== MARKERS / DOWNLOAD ===
+flow_submission_pending.json count=0
+flow_generation_event.json count=0
+download_files=0
+micro_visual_article_exists=False
+
+=== B06 FROM NEW PLANNER SESSION ===
+text_parts=1
+B06={"beat_id": "B06", "unit_id": "U06", "kind": "quote", "headline": "开放通道与官能团协同", "claim_ids": ["C5"], "quote": "蜂窝状开放介孔通道均化离子通量，丰富的─OH和─NH₂官能团增强Sn²⁺亲和力并加速离子传输，同时抑制析氢反应"}
+
+=== ORIGINAL WORKSPACE ===
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status=37
+ISO_STATUS=M config/channels_upload.json
