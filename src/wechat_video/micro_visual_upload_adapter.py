@@ -443,11 +443,8 @@ def build_micro_visual_metadata(
     job_id: str,
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    # Use the already-resolved title from the frozen summary sentence/title
-    # fields. This adapter validates the contract; it never rewrites the text.
-    draft = evidence.get("draft_title")
-    if draft is None:
-        draft = evidence.get("selected_sentence")
+    # Use the already-reviewed independent title candidate; never rewrite it.
+    draft = evidence.get("draft_title") or evidence.get("selected_title")
     title = str(draft or "").strip()
     if not title:
         raise MicroVisualUploadError(
@@ -456,7 +453,7 @@ def build_micro_visual_metadata(
     if not 6 <= len(title) <= 16:
         raise MicroVisualUploadError(
             BLOCKED_DRAFT_UPLOAD_ADAPTER,
-            "draft_title must be a 6-16 character original summary sentence",
+            "draft_title must be a 6-16 character source-backed title",
         )
     # User-directed final rule: title and description carry the same approved
     # summary sentence. No rewriting, hashtags, emoji, prefixes or summaries.
