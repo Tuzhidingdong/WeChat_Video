@@ -322,6 +322,72 @@ def test_metadata_fails_closed_without_fabricating_title(
 
 
 # --------------------------------------------------------------------------- #
+# Existing uploader session reuse (no browser launch)
+# --------------------------------------------------------------------------- #
+
+def test_reuse_existing_uploader_session_attaches_to_recorded_cdp(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    profile = tmp_path / "authenticated-profile"
+    session_file = tmp_path / "authenticated-session.json"
+    session_file.write_text("{}", encoding="utf-8")
+    validated: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(cu, "_read_json", lambda _path: {"headless": False})
+
+    def validate(root, config, saved_session, saved_profile, *, expected_headless):
+        validated.append({
+            "root": root,
+            "config": config,
+            "session_file": saved_session,
+            "profile": saved_profile,
+            "expected_headless": expected_headless,
+        })
+        return {"edge_pid": 20220}, "ws://127.0.0.1:8523/devtools/browser/already-open"
+
+    monkeypatch.setattr(cu, "_validate_existing_session", validate)
+    monkeypatch.setattr(
+        cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("reuse-only mode must never launch a replacement browser"),
+    )
+    override = {
+        "edge_profile_dir": str(profile),
+        "session_file": str(session_file),
+        "reuse_existing_only": True,
+    }
+
+    session, websocket = adapter._resolve_uploader_session(
+        tmp_path, {"platform_url": "https://channels.weixin.qq.com/platform"}, override
+    )
+
+    assert session["edge_pid"] == 20220
+    assert websocket.endswith("/already-open")
+    assert len(validated) == 1
+    assert validated[0]["profile"] == profile.resolve()
+    assert validated[0]["session_file"] == session_file
+    assert validated[0]["expected_headless"] is False
+
+
+def test_missing_existing_uploader_session_never_launches_edge(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    override = {
+        "edge_profile_dir": str(tmp_path / "authenticated-profile"),
+        "session_file": str(tmp_path / "missing-session.json"),
+        "reuse_existing_only": True,
+    }
+    monkeypatch.setattr(
+        cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("missing session must not open a new browser window"),
+    )
+
+    with pytest.raises(MicroVisualUploadError, match="refusing to launch a new Edge window"):
+        adapter._resolve_uploader_session(
+            tmp_path, {"platform_url": "https://channels.weixin.qq.com/platform"}, override
+        )
+
+
+# --------------------------------------------------------------------------- #
 # 2. upload_micro_visual_run happy path
 # --------------------------------------------------------------------------- #
 
