@@ -185,7 +185,7 @@ class _FakePage:
         raise AssertionError(role)
 
     def locator(self, selector: str):
-        match = re.search(r'\\[id="([^"]+)"\\]', selector)
+        match = re.search(r'\[id="([^"]+)"\]', selector)
         menu_id = match.group(1) if match else ""
         return _FakeItems([menu for menu in self.menus if menu.menu_id == menu_id])
 
