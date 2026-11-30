@@ -26,7 +26,7 @@ def test_config_and_deps_contain_no_active_collection_entry() -> None:
     )
     for key in forbidden:
         assert key not in config
-    assert config["stop_before_flow_submit"] is True
+    assert config["stop_before_flow_submit"] is False
     deps = pipeline._default_deps()
     assert "acquire_upstream" not in deps
     assert "submit" in deps  # only used when the stop flag is disabled
@@ -69,7 +69,16 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
             "planner_summary_path": str(tmp_path / "summary" / "summary.json"),
             "discovery": {},
         },
-        "find_candidate_summaries": lambda *_a, **_k: [{}],
+        "find_candidate_summaries": lambda *_a, **_k: [{
+            "summary": {
+                "title_candidates": [
+                    {"title_id": "T1", "title": "液滴薄膜铺展", "claim_ids": ["c1"]},
+                ],
+            },
+            "claim_index": {
+                "c1": {"statement": "液滴薄膜铺展", "source_excerpt": "原始文本"},
+            },
+        }],
         "select_title": lambda *_a, **_k: evidence,
         "extract_visual_theme": lambda *_a, **_k: {
             "candidates": [],
