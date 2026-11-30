@@ -1,0 +1,24 @@
+TIME=2026-11-30T15:33:18+08:00
+HEAD=4c50e475b0ff919d3bb87b5cdb9f0c5b4fdf7964
+STATUS=M config/channels_upload.json
+BAT_SHA=de7c31aa077a71328d0bba7018682a623c8123fe69cf02f0d2a45928d3d9b476
+SHA src/wechat_video/micro_visual_pipeline.py=30cbbb2ec5100e98ee27a9a1b90c04af838e7f61f8d6d23cdfb1be8ed95ab5f3
+SHA src/wechat_video/micro_visual_content_summary.py=17f11db4038a274039989d4a36cfcaa51702645d7054fb5e02dfd85af5bffae8
+SHA src/wechat_video/micro_visual_planner_schema.py=250cae8528f61819d9dd384e57e08bccce3f9818a87860c667969315567c8c4e
+SHA config/micro_visual.json=18f0209a8e95dd4bd13767a1564a8ef22d90959738f08bbbbcddb53377d93cad
+FLOW_CONFIG {"stop_before_flow_submit": false, "model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16", "resolution": "720p", "output_count": 1, "headless": false, "minimize_window": true}
+UPLOAD_CONFIG account_name=成核生长 id_configured=True safety={"allow_publish": false, "allow_schedule": false, "allow_delete": false, "allow_overwrite": false, "cdp_host": "127.0.0.1"}
+UPLOAD_CONFIG_PATH=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\config\channels_upload.json
+IDENTITY={"account_name": "成核生长", "account_id": "<redacted>", "home_url": "https://channels.weixin.qq.com/platform", "create_url": "https://channels.weixin.qq.com/platform/post/create", "session_pid": "<redacted>", "verified": false, "reason": "home_identity_not_confirmed", "login_required": false, "page_url": "https://channels.weixin.qq.com/login.html", "visible_account_name": false, "visible_account_id": false}
+UPLOADER=ALIVE
+  CDP=Edg/158.0.4370.45
+FLOW=ALIVE
+  CDP=Edg/158.0.4370.45
+PROXY=PID=24200
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+DISCOVERY candidates=1 rejected=23 window=2026-11-24..2026-11-30
+CAND {"article_id": "100000884_0", "title": "罗巍晁栋梁团队发文Adv. Mater.：盐效应反常诱导单胶束单层组装筑牢无枝晶界面", "local_date": "2026-11-25", "source_run_id": "20261124T145207-d1e7fee3", "markdown_sha256": "0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2"}
+  slot1_sha=0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2
+FLOW_PAGES=1
+PAGE_0_URL=https://flow.google.com/?pli=1
+PAGE_0_TITLE=Google Flow – AI creative studio for video, images and custom tools
