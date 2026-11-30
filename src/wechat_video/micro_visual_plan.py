@@ -1,6 +1,6 @@
-"""Flow prompt builder for Literature Micro-Visual V3.0.2.
+"""Flow prompt builder for Literature Micro-Visual V3.0.3.
 
-V3.0.2 removes all on-screen text from Flow. An independently generated, evidence-backed title candidate is
+V3.0.3 removes all on-screen text from Flow. An independently generated, evidence-backed title candidate is
 used only as the WeChat Channels draft title, never as Flow input.
 
 Three products:
