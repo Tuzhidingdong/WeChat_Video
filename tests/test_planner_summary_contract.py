@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from wechat_video.article_source import load_article_package
+from wechat_video.article_source import load_article_package, validate_article_summary
 from wechat_video.planner_output_schema import (
     PlannerContractError, _CJK_RE, validate_planner_output,
 )
@@ -208,6 +208,26 @@ def test_missing_paragraph_index_fails_in_adapter(tmp_path: Path) -> None:
     validated = _validate(output, package)
     with pytest.raises(PlannerContractError, match="paragraph_index"):
         adapt_planner_output(validated, package=package, paragraphs=build_paragraph_index(package["markdown"]))
+
+
+def test_bat3_adapter_does_not_apply_legacy_quote_presentation_gate(tmp_path: Path) -> None:
+    package = load_article_package(_make_package(tmp_path))
+    output = _legal_output()
+    # Planner may normalize LaTeX/Unicode or paraphrase a legacy quote beat.
+    # BAT 3 does not consume this presentation payload; its source-backed
+    # claims remain exact and are checked independently by the content contract.
+    rewritten_quote = "这种方法将普通盐转化为界面组装的调控开关。"
+    output["beats"][5]["quote"] = rewritten_quote
+    validated = _validate(output, package)
+    summary = adapt_planner_output(
+        validated, package=package, paragraphs=build_paragraph_index(package["markdown"])
+    )
+    assert summary["beats"][5]["quote"] == rewritten_quote
+    assert all(claim["source_excerpt"] in package["markdown"] for claim in summary["claims"])
+
+    # BAT 2 retains its original strict legacy summary validation behavior.
+    with pytest.raises(Exception, match="quote is not an exact excerpt"):
+        validate_article_summary(package, summary)
 
 
 def test_failed_model_shapes_are_rejected(tmp_path: Path) -> None:
