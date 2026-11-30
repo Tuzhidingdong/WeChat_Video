@@ -1,0 +1,32 @@
+=== LEDGER / MARKERS ===
+runtime/micro_visual_jobs.jsonl exists=True sha=a02e8b7b8942edf693c6a2330c495cedb5a2c617760c76baf9181581c163c5db
+  {"job_id": "20261130_100000884_0_micro_visual", "created_at": "2026-11-30T21:05:25", "draft_state": "FAILED", "flow_submitted": true, "error": "'720p Original size' did not become visible in an active Flow menu; visible_match_count=0; diagnostics={'page_exact_role_matches': 0, 'visible_menu_count': 2, 'visible_match_count': 0, 'visible_menus': [{'index': 0, 'items': ['favorite\\nFavourite', 'keyboard_return\\nReuse prompt', 'motion_blur\\nAnimate', 'add_2\\nAdd to prompt', 'download\\nDownload', 'content_copy\\nCopy', 'edit\\nRename', 'share\\nShare', 'photo_library\\nSet project cover', 'flag\\nFlag output', 'delete\\nMove to bin']}, {'index': 1, 'items': ['1K\\nOriginal size', '2K\\nUpscaled', '4K\\nUpscaled']}]}", "flow_result_state": "RESULT_LOCATED", "download_state": "DOWNLOAD_FAILED", "failure_stage": "DOWNLOAD"}
+runtime/micro_visual_dedup.jsonl exists=True sha=1a28b13da32fa5fa62ee6e6c3af8f5ef3efa9709f6998a75bc80a9285459c64e
+runtime/micro_visual_history_policy.json exists=False sha=None
+flow_submission_pending.json count=1 ["outputs/20261130_100000884_0_micro_visual/flow_submission_pending.json"]
+flow_generation_event.json count=1 ["outputs/20261130_100000884_0_micro_visual/flow_generation_event.json"]
+download_files=1
+
+=== JOB DIR ===
+exists=True
+  draft_title.txt size=38 sha=fbe3d00ef21144f115d3beecc9bc92c0e220547c50222b9797f66643e8899fe9
+  flow_generation_event.json size=1510 sha=8c40e83912240cb6b61495e08db0d9738a8a82190a8bac858ad29b34c6cf99bb
+  flow_prompt.txt size=973 sha=f37c4d9647c3f12ed011ba754c8970958e3b5b8d3ae35a81302a01613267c653
+  flow_submission_pending.json size=414 sha=38d5f5ae918fe304b0dc52b0ffe11af2a243e7a47a72ea9eb9e569865817eea2
+  micro_visual_plan.json size=6748 sha=1e48cbca2f0e7c762faafdd817f84b61665b45596d53b68900af7030aaf16707
+  source_evidence.json size=1801 sha=210e46eaab3a2083509fee885f20336336932750a1b8a78631500a28d07fb77f
+  visual_theme_binding.json size=815 sha=783550dfac087e1b408381b902277cd22c0470429f03ab73f6d104ee42ffbe31
+
+=== PLANNER SESSIONS ===
+  <redacted> parts=1
+    claims=8 titles=5 old_narration=False
+    TITLE "盐效应驱动单胶束单层组装"
+    TITLE "盐量调控单层介孔形貌"
+    TITLE "四纳米单层蜂窝介孔纳米片"
+    TITLE "锡对称电池寿命超2794小时"
+  <redacted> parts=1
+    claims=0 titles=0 old_narration=False
+
+=== GIT ===
+ISO=ca53e35aa18caad85b50863c7d17bbe565fc5044 status=M config/channels_upload.json
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status_count=37

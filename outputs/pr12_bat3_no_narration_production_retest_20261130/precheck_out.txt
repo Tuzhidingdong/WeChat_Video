@@ -1,0 +1,23 @@
+HEAD=ca53e35aa18caad85b50863c7d17bbe565fc5044
+STATUS=M config/channels_upload.json
+IMPORT=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-prodretest-20261130\src\wechat_video\__init__.py
+CONFIG {"stop_before_flow_submit": false, "reuse_existing_only": true, "uploader_reuse_existing_only": true, "minimize_window": false, "model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16", "resolution": "720p", "output_count": 1}
+UPLOAD_CONFIG name=成核生长 id=True safety={"allow_publish": false, "allow_schedule": false, "allow_delete": false, "allow_overwrite": false, "cdp_host": "127.0.0.1"}
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+flow_submission_pending.json count=0 []
+flow_generation_event.json count=0 []
+runtime/micro_visual_jobs.jsonl exists=False sha=None
+runtime/micro_visual_dedup.jsonl exists=False sha=None
+runtime/micro_visual_history_policy.json exists=False sha=None
+FLOW_SESSION_EXISTS=True PATH=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Session.json
+  pid=23748 port=8811
+  process=ALIVE
+  cdp=Edg/158.0.4370.45
+UPLOADER_SESSION_EXISTS=True PATH=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge_session.json
+  pid=20020 port=2775
+  process=ALIVE
+  cdp=Edg/158.0.4370.45
+FLOW_STRICT pid=23748 port=8811
+IDENTITY={"account_name": "成核生长", "account_id": "<redacted>", "home_url": "https://channels.weixin.qq.com/platform", "create_url": "https://channels.weixin.qq.com/platform/post/create", "session_pid": "<redacted>", "verified": true, "reason": "identity_confirmed_on_platform_home", "login_required": false, "page_url": "https://channels.weixin.qq.com/platform/post/create", "identity_source": "platform_home", "visible_account_name": true, "visible_account_id": true, "create_page_ready": true}
+DISCOVERY cands=1 rej=23 window=2026-11-24..2026-11-30
+CAND {"article_id": "100000884_0", "local_date": "2026-11-25", "source_run_id": "20261124T145207-d1e7fee3", "markdown_sha256": "0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2"}
