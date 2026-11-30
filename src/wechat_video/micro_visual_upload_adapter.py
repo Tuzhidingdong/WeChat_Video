@@ -455,8 +455,7 @@ def build_micro_visual_metadata(
             BLOCKED_DRAFT_UPLOAD_ADAPTER,
             "draft_title must be a 6-16 character source-backed title",
         )
-    # User-directed final rule: title and description carry the same approved
-    # summary sentence. No rewriting, hashtags, emoji, prefixes or summaries.
+    # Keep the selected title verbatim; do not rewrite or decorate.
     description = title
     metadata = {
         "schema_version": 1,
@@ -468,10 +467,7 @@ def build_micro_visual_metadata(
         "description": description,
         "source_article_id": str(evidence["article_id"]),
         "source_article_sha256": str(evidence["source_article_sha256"]),
-        "selected_sentence_sha256": str(evidence["selected_sentence_sha256"]),
-        "selected_title_sha256": str(
-            evidence.get("selected_title_sha256") or evidence["selected_sentence_sha256"]
-        ),
+        "selected_title_sha256": str(evidence["selected_title_sha256"]),
         "extended_link_required": False,
         "extended_link": None,
         "automatic_publication": False,
