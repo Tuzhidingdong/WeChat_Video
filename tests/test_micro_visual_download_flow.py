@@ -51,13 +51,21 @@ class _FakeItems:
 
 
 class _FakeMenu:
-    def __init__(self, owner: "_FakePage", items: list[str], *, visible: bool = True):
+    def __init__(
+        self, owner: "_FakePage", items: list[str], *, visible: bool = True,
+        menu_id: str = "target-menu", labelledby: str = "",
+    ):
         self.owner = owner
         self.item_names = list(items)
         self.visible = visible
+        self.menu_id = menu_id
+        self.labelledby = labelledby
 
     def is_visible(self) -> bool:
         return self.visible
+
+    def get_attribute(self, name: str) -> str | None:
+        return {"id": self.menu_id, "aria-labelledby": self.labelledby}.get(name)
 
     def get_by_role(self, role: str, *, name: str, exact: bool = False) -> _FakeItems:
         assert role == "menuitem"
@@ -123,7 +131,7 @@ class _FakePage:
             resolution_items if resolution_items is not None else ["720p Original size"]
         )
         self.hidden_resolution_menus = hidden_resolution_menus
-        self.menus = [_FakeMenu(self, ["Download"])]
+        self.menus = [_FakeMenu(self, ["Download"], menu_id="target-menu")]
         source_dir.mkdir(parents=True, exist_ok=True)
         self.source = source_dir / "source.mp4"
         self.source.write_bytes(mp4)
@@ -133,14 +141,14 @@ class _FakePage:
     def _click_menu_item(self, name: str):
         if name == "Download":
             def switch() -> None:
-                self.menus = [_FakeMenu(self, [])]
+                self.menus = [_FakeMenu(self, [], menu_id="target-menu")]
                 if self.reveal_after_waits == 0:
                     self._show_resolution_menus()
             return switch
         return None
 
     def _show_resolution_menus(self) -> None:
-        self.menus = [_FakeMenu(self, self.pending_resolution_items)]
+        self.menus = [_FakeMenu(self, self.pending_resolution_items, menu_id="target-menu")]
         self.menus.extend(
             _FakeMenu(self, ["720p Original size"], visible=False)
             for _ in range(self.hidden_resolution_menus)
@@ -168,6 +176,11 @@ class _FakePage:
             )
             return _FakeItems([_FakeElement(self, item) for item in names])
         raise AssertionError(role)
+
+    def locator(self, selector: str):
+        match = re.search(r'\\[id="([^"]+)"\\]', selector)
+        menu_id = match.group(1) if match else ""
+        return _FakeItems([menu for menu in self.menus if menu.menu_id == menu_id])
 
     def expect_download(self, timeout: int) -> _FakeContext:
         if self.fail:
@@ -220,7 +233,7 @@ def _config(**overrides: Any) -> dict[str, Any]:
 def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4())
     result = download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert page.events == ["listener_registered"]
     assert page.clicks == ["Download", "720p Original size"]
@@ -234,7 +247,7 @@ def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) 
 def test_original_size_item_waits_for_async_menu_render(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), reveal_after_waits=2)
     result = download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert page.wait_calls >= 2
     assert result["state"] == "DOWNLOAD_SUCCESS"
@@ -250,7 +263,7 @@ def test_new_1k_original_size_label_is_selected_and_reported(tmp_path: Path) -> 
         hidden_resolution_menus=2,
     )
     result = download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert result["state"] == "DOWNLOAD_SUCCESS"
     assert page.clicks == ["Download", "1K Original size"]
@@ -264,7 +277,7 @@ def test_upscaled_only_menu_fails_closed_without_selecting_upscale(tmp_path: Pat
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=["2K Upscaled", "4K Upscaled"])
     with pytest.raises(FlowResultError, match="Original size option did not become visible"):
         download_generation_result(
-            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
     assert page.clicks == ["Download"]
 
@@ -277,7 +290,7 @@ def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
     )
     with pytest.raises(FlowResultError, match="ambiguous visible Original size option"):
         download_generation_result(
-            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
     assert page.clicks == ["Download"]
 
@@ -286,7 +299,7 @@ def test_download_fails_closed_when_original_size_item_is_absent(tmp_path: Path)
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=[])
     with pytest.raises(FlowResultError, match="did not become visible") as exc:
         download_generation_result(
-            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
     assert exc.value.state == DOWNLOAD_FAILED
     assert page.clicks == ["Download"]
@@ -300,7 +313,7 @@ def test_download_fails_closed_when_active_menu_has_duplicate_original_size_item
     )
     with pytest.raises(FlowResultError, match="ambiguous visible") as exc:
         download_generation_result(
-            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
     assert exc.value.state == DOWNLOAD_FAILED
     assert page.clicks == ["Download"]
@@ -311,7 +324,7 @@ def test_download_fails_closed_without_browser_download_event(tmp_path: Path) ->
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), fail=True)
     with pytest.raises(FlowResultError) as exc:
         download_generation_result(
-            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
     assert exc.value.state == DOWNLOAD_FAILED
     assert page.clicks == ["Download"]
@@ -322,7 +335,7 @@ def test_stale_file_is_not_current_result(tmp_path: Path) -> None:
     stale.write_bytes(b"old")
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), filename="flow_new.mp4")
     result = download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert result["filename"] == "flow_new.mp4"
     assert stale.read_bytes() == b"old"
@@ -331,7 +344,7 @@ def test_stale_file_is_not_current_result(tmp_path: Path) -> None:
 def test_no_duplicate_720p_click(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4())
     download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert page.clicks.count("720p Original size") == 1
 
@@ -351,7 +364,7 @@ def test_cdp_saved_file_is_accepted_when_save_as_raises(tmp_path: Path) -> None:
 
     page.download.save_as = save_then_raise  # type: ignore[assignment]
     result = download_generation_result(
-        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
     )
     assert result["state"] == "DOWNLOAD_SUCCESS"
     assert result["filename"] == "cdp_saved.mp4"
