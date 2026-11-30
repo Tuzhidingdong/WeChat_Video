@@ -153,8 +153,6 @@ def locate_generation_result(
     """
     deadline = time.monotonic() + max(1.0, float(timeout_seconds))
     last_reason = "no result tile"
-    import re
-
     while time.monotonic() < deadline:
         tiles = page.locator(GENERIC_TILE_SELECTOR if expected_prompt else RESULT_TILE_SELECTOR)
         count = tiles.count()
@@ -241,10 +239,11 @@ def download_generation_result(
     located: dict[str, Any],
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    """Follow the real UI: Download -> active-menu 720p -> Playwright download.
+    """Follow the real UI: Download -> unique Original size -> MP4 validation.
 
-    Each action is exact-name, visible, scoped to a visible role=menu, and
-    awaited. The listener is registered before the single 720p click.
+    Original-size labels may include a platform tier (for example 720p or 1K).
+    Upscaled choices are never selected. Each action is scoped to a visible
+    role=menu, and the listener is registered before the single resolution click.
     """
     if located.get("state") != RESULT_LOCATED:
         raise FlowResultError(DOWNLOAD_FAILED, "no confirmed result to download")
