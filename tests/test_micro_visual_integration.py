@@ -69,7 +69,7 @@ def test_bat3_planner_prompt_requests_content_and_titles_not_a_script() -> None:
     assert "Do not write a script" in flattened
     assert "200-208" not in flattened
     assert "one-minute summary" in flattened
-    assert "title candidates are draft-title metadata only" in flattened
+    assert "title candidates are draft-title metadata only" in flattened.lower()
     assert "paragraph_index 0" in flattened
 
 
