@@ -231,8 +231,14 @@ def generate_content_only_summary(
         package, summary, run_id=run_id, source_metadata=source_metadata
     )
     if qa["status"] != "PASS":
-        failed = ", ".join(item["check"] for item in qa["checks"] if item["status"] != "PASS")
-        raise MicroVisualContentSummaryError(f"content QA failed: {failed}")
+        failed_checks = [item for item in qa["checks"] if item["status"] != "PASS"]
+        failed = ", ".join(item["check"] for item in failed_checks)
+        details = "; ".join(
+            f"{item['check']}: {item['detail']}"
+            for item in failed_checks if str(item.get("detail") or "").strip()
+        )
+        suffix = f"; {details}" if details else ""
+        raise MicroVisualContentSummaryError(f"content QA failed: {failed}{suffix}")
 
     output_base = (output_root if output_root.is_absolute() else root / output_root).resolve()
     article_id = str(package["article"]["article_id"])
