@@ -191,11 +191,16 @@ def test_failed_generation_event_keeps_generation_id(tmp_path: Path) -> None:
     capture = _capture(page, tmp_path)
     capture.install()
     capture.capture("SUBMITTED")
-    final = capture.finalize("BLOCKED_FLOW_DOWNLOAD", error="Audio generation failed")
+    final = capture.finalize(
+        "BLOCKED_FLOW_DOWNLOAD",
+        error="Audio generation failed",
+        failure_stage="FLOW_PLATFORM",
+    )
     event = json.loads((tmp_path / "job" / EVENT_NAME).read_text(encoding="utf-8"))
     assert event["flow_generation_id"] == GENERATION_ID
     assert event["flow_generation_status"] == "BLOCKED_FLOW_DOWNLOAD"
     assert event["flow_platform_error"] == "Audio generation failed"
+    assert event["workflow_error"] is None
     assert final["generation_id_capture_status"] == "captured"
 
 
