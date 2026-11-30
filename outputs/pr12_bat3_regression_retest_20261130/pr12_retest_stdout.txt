@@ -1,0 +1,190 @@
+........................................................................ [ 45%]
+.......................................................................F [ 91%]
+FFFFFFF.......                                                           [100%]
+================================== FAILURES ===================================
+___________ test_home_name_and_id_match_create_has_no_account_name ____________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_name_and_id_match_cr0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C346C5CA0>
+
+    def test_home_name_and_id_match_create_has_no_account_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        result, page, context, calls = _run(
+            tmp_path, monkeypatch,
+            home_text=f"��Ƶ������\n{NAME}\n��Ƶ��ID:{CHANNELS_ID}\n",
+            create_text="��Ƶ����\n�̱���\n����ݸ�",
+        )
+>       assert result["verified"] is True
+E       assert False is True
+
+tests\test_micro_visual_identity_preflight.py:130: AssertionError
+_______________________ test_home_name_mismatch_blocks ________________________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_name_mismatch_blocks0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F4470>
+
+    def test_home_name_mismatch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"�����˺�\n��Ƶ��ID:{CHANNELS_ID}", create_text="�̱���",
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "home_identity_not_confirmed"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'home_identity_not_confirmed'
+E         
+E         - home_identity_not_confirmed
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:147: AssertionError
+________________________ test_home_id_mismatch_blocks _________________________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_id_mismatch_blocks0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F4FE0>
+
+    def test_home_id_mismatch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"{NAME}\n��Ƶ��ID:other-id", create_text="�̱���",
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "home_identity_not_confirmed"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'home_identity_not_confirmed'
+E         
+E         - home_identity_not_confirmed
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:157: AssertionError
+_ test_home_identity_is_rejected_outside_exact_official_https_origin[http://channels.weixin.qq.com/platform] _
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_identity_is_rejected0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F54C0>
+home_url = 'http://channels.weixin.qq.com/platform'
+
+    @pytest.mark.parametrize(
+        "home_url",
+        [
+            "http://channels.weixin.qq.com/platform",
+            "https://channels.weixin.qq.com.evil.example/platform",
+            "https://evil.example/platform",
+        ],
+    )
+    def test_home_identity_is_rejected_outside_exact_official_https_origin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_url: str,
+    ) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"{NAME}\n��Ƶ��ID:{CHANNELS_ID}",
+            create_text="��Ƶ����\n�̱���\n����ݸ�",
+            home_url=home_url,
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "home_identity_not_confirmed"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'home_identity_not_confirmed'
+E         
+E         - home_identity_not_confirmed
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:179: AssertionError
+_ test_home_identity_is_rejected_outside_exact_official_https_origin[https://channels.weixin.qq.com.evil.example/platform] _
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_identity_is_rejected1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C346C54F0>
+home_url = 'https://channels.weixin.qq.com.evil.example/platform'
+
+    @pytest.mark.parametrize(
+        "home_url",
+        [
+            "http://channels.weixin.qq.com/platform",
+            "https://channels.weixin.qq.com.evil.example/platform",
+            "https://evil.example/platform",
+        ],
+    )
+    def test_home_identity_is_rejected_outside_exact_official_https_origin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_url: str,
+    ) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"{NAME}\n��Ƶ��ID:{CHANNELS_ID}",
+            create_text="��Ƶ����\n�̱���\n����ݸ�",
+            home_url=home_url,
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "home_identity_not_confirmed"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'home_identity_not_confirmed'
+E         
+E         - home_identity_not_confirmed
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:179: AssertionError
+_ test_home_identity_is_rejected_outside_exact_official_https_origin[https://evil.example/platform] _
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_identity_is_rejected2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F56D0>
+home_url = 'https://evil.example/platform'
+
+    @pytest.mark.parametrize(
+        "home_url",
+        [
+            "http://channels.weixin.qq.com/platform",
+            "https://channels.weixin.qq.com.evil.example/platform",
+            "https://evil.example/platform",
+        ],
+    )
+    def test_home_identity_is_rejected_outside_exact_official_https_origin(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home_url: str,
+    ) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"{NAME}\n��Ƶ��ID:{CHANNELS_ID}",
+            create_text="��Ƶ����\n�̱���\n����ݸ�",
+            home_url=home_url,
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "home_identity_not_confirmed"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'home_identity_not_confirmed'
+E         
+E         - home_identity_not_confirmed
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:179: AssertionError
+_____________________ test_home_redirect_to_login_blocks ______________________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_home_redirect_to_login_bl0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F51F0>
+
+    def test_home_redirect_to_login_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch, home_text="ɨ���¼", create_text="�̱���",
+            home_url=LOGIN, hint=True,
+        )
+        assert result["verified"] is False
+>       assert result["login_required"] is True
+E       assert False is True
+
+tests\test_micro_visual_identity_preflight.py:189: AssertionError
+_____________ test_create_page_failure_blocks_after_home_success ______________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-634/test_create_page_failure_block0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021C4C4F6210>
+
+    def test_create_page_failure_blocks_after_home_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        result, page, *_ = _run(
+            tmp_path, monkeypatch,
+            home_text=f"{NAME}\n{CHANNELS_ID}", create_text="",
+        )
+        assert result["verified"] is False
+>       assert result["reason"] == "create_page_not_ready"
+E       AssertionError: assert 'existing_upl...n_unavailable' == 'create_page_not_ready'
+E         
+E         - create_page_not_ready
+E         + existing_uploader_session_unavailable
+
+tests\test_micro_visual_identity_preflight.py:199: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_name_and_id_match_create_has_no_account_name
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_name_mismatch_blocks
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_id_mismatch_blocks
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_identity_is_rejected_outside_exact_official_https_origin[http://channels.weixin.qq.com/platform]
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_identity_is_rejected_outside_exact_official_https_origin[https://channels.weixin.qq.com.evil.example/platform]
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_identity_is_rejected_outside_exact_official_https_origin[https://evil.example/platform]
+FAILED tests/test_micro_visual_identity_preflight.py::test_home_redirect_to_login_blocks
+FAILED tests/test_micro_visual_identity_preflight.py::test_create_page_failure_blocks_after_home_success
