@@ -42,10 +42,10 @@ from .micro_visual_plan import build_micro_visual_spec, prompt_sha256
 from .micro_visual_theme import compile_visual_prompt, extract_visual_theme
 from .micro_visual_summary_source import (
     SKIPPED_NO_ELIGIBLE_SUMMARY,
-    SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+    SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
     find_candidate_summaries,
-    select_sentence,
-    sentence_key,
+    select_title,
+    title_key,
     resolve_draft_title,
 )
 from .micro_visual_upload_adapter import (
@@ -58,7 +58,7 @@ LEDGER_PATH = "runtime/micro_visual_jobs.jsonl"
 STATUSES = {
     DRAFT_SAVED,
     SKIPPED_NO_ELIGIBLE_SUMMARY,
-    SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+    SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
     SKIPPED_NO_NEW_ARTICLE,
     BLOCKED_ARTICLE_SOURCE,
     STOPPED_BEFORE_FLOW_SUBMIT,
@@ -126,7 +126,7 @@ def _default_deps() -> dict[str, Any]:
         "extract_visual_theme": extract_visual_theme,
         "compile_visual_prompt": compile_visual_prompt,
         "find_candidate_summaries": find_fresh_summary_candidates,
-        "select_sentence": select_sentence,
+        "select_title": select_title,
         "verify_identity": verify_uploader_identity,
         "dedup_used_keys": dedup.used_keys,
         "record_dedup": dedup.record_decision,
@@ -198,16 +198,16 @@ def run_literature_micro_visual(
     if not candidates:
         return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="no QA-passed summary from this run")
     used = deps["dedup_used_keys"](root)
-    sentence_used = set(used.get("sentence") or set()) | legacy_used
+    title_used = set(used.get("title") or set()) | legacy_used
     chosen = None
     for candidate in candidates:
-        evidence = deps["select_sentence"](candidate, used_keys=sentence_used)
+        evidence = deps["select_title"](candidate, used_keys=title_used)
         if evidence is None:
             continue
         chosen = (candidate, evidence)
         break
     if chosen is None:
-        return _result(SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE)
+        return _result(SKIPPED_NO_VISUALLY_SUITABLE_TITLE)
 
     candidate, evidence = chosen
 
@@ -245,52 +245,53 @@ def run_literature_micro_visual(
 
     title_override = str(config.get("draft_title_override") or "").strip()
     if title_override:
-        matching_unit = next(
-            (unit for unit in (candidate["summary"].get("speech_units") or [])
-             if isinstance(unit, dict) and title_override in str(unit.get("spoken_text") or "")),
+        matching_title = next(
+            (item for item in (candidate["summary"].get("title_candidates") or [])
+             if isinstance(item, dict) and str(item.get("title") or "").strip() == title_override),
             None,
         )
-        if matching_unit is None:
+        if matching_title is None:
             return _result(
-                SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
-                reason=f"configured title is not a summary substring: {title_override!r}",
+                SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
+                reason=f"configured title is not an approved title candidate: {title_override!r}",
             )
         claim_ids = [
-            str(item) for item in (matching_unit.get("claim_ids") or [])
+            str(item) for item in (matching_title.get("claim_ids") or [])
             if str(item) in candidate["claim_index"]
         ]
         if not claim_ids:
-            return _result(SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE, reason="configured title has no claim evidence")
+            return _result(SKIPPED_NO_VISUALLY_SUITABLE_TITLE, reason="configured title has no claim evidence")
         evidence["draft_title"] = title_override
-        evidence["selected_sentence"] = title_override
+        evidence["selected_title"] = title_override
         evidence["claim_ids"] = claim_ids
         evidence["source_excerpt_references"] = [
             {"claim_id": cid, "source_excerpt": candidate["claim_index"][cid]["source_excerpt"]}
             for cid in claim_ids
         ]
         evidence["source_excerpt"] = evidence["source_excerpt_references"][0]["source_excerpt"]
-        evidence["draft_title_sha256"] = sentence_key(
+        evidence["draft_title_sha256"] = title_key(
             evidence["article_id"], evidence["source_article_sha256"], title_override
         )
         evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
-        evidence["selected_sentence_sha256"] = evidence["draft_title_sha256"]
-        evidence["selected_text_source"] = "speech_units[].spoken_text (configured exact summary clause)"
+        evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
+        evidence["selected_title_source"] = "title_candidates:" + str(matching_title.get("title_id") or "")
+        evidence["title_candidate_id"] = str(matching_title.get("title_id") or "")
     effective_title, title_source = resolve_draft_title(evidence, candidate["summary"])
     if effective_title is None:
         return _result(
-            SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+            SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
             reason="the frozen summary has no 6-16 character Channels title; Flow was not submitted",
         )
     evidence["draft_title"] = effective_title
-    evidence["draft_title_sha256"] = sentence_key(
+    evidence["draft_title_sha256"] = title_key(
         evidence["article_id"], evidence["source_article_sha256"], effective_title
     )
     evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
     evidence["draft_title_source"] = title_source
 
-    dedup_key = evidence["selected_sentence_sha256"]
-    if dedup_key in sentence_used:
-        return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="already submitted for this sentence")
+    dedup_key = evidence["selected_title_sha256"]
+    if dedup_key in title_used:
+        return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="this draft title was already submitted")
 
     job_id = str(prepared["job_id"])
     run_dir = root / "outputs" / job_id
@@ -311,7 +312,7 @@ def run_literature_micro_visual(
         if duplicate_reasons:
             deps["record_dedup"](root, {
                 "job_id": job_id, "article_id": evidence["article_id"],
-                "selected_sentence_sha256": dedup_key,
+                "selected_title_sha256": dedup_key,
                 "visual_prompt_sha256": visual_hash,
                 "scene_recipe_sha256": recipe_hash,
                 "flow_submitted": False, "state": SKIPPED_NO_ELIGIBLE_SUMMARY,
@@ -407,7 +408,7 @@ def run_literature_micro_visual(
         if not identity.get("verified"):
             deps["record_dedup"](root, {
                 "job_id": job_id, "article_id": evidence["article_id"],
-                "selected_sentence_sha256": dedup_key,
+                "selected_title_sha256": dedup_key,
                 "visual_prompt_sha256": visual_hash,
                 "scene_recipe_sha256": recipe_hash,
                 "flow_submitted": False, "state": "BLOCKED_UPLOADER_IDENTITY",
@@ -500,8 +501,8 @@ def run_literature_micro_visual(
             "job_id": job_id,
             "article_id": evidence["article_id"],
             "source_article_sha256": evidence["source_article_sha256"],
-            "selected_sentence": evidence["selected_sentence"],
-            "selected_sentence_sha256": dedup_key,
+            "selected_title": evidence["selected_title"],
+            "selected_title_sha256": dedup_key,
             "claim_ids": evidence["claim_ids"],
             "source_excerpt_references": evidence["source_excerpt_references"],
             "flow_model": config.get("model"),
@@ -538,8 +539,8 @@ def run_literature_micro_visual(
         deps["record_dedup"](root, {
             "job_id": job_id,
             "article_id": evidence["article_id"],
-            "selected_sentence": evidence["selected_sentence"],
-            "selected_sentence_sha256": dedup_key,
+            "selected_title": evidence["selected_title"],
+            "selected_title_sha256": dedup_key,
             "visual_prompt_sha256": visual_hash,
             "scene_recipe_sha256": recipe_hash,
             "flow_submitted": True,
@@ -578,8 +579,8 @@ def run_literature_micro_visual(
         "job_id": job_id,
         "article_id": evidence["article_id"],
         "source_article_sha256": evidence["source_article_sha256"],
-        "selected_sentence": evidence["selected_sentence"],
-        "selected_sentence_sha256": dedup_key,
+        "selected_title": evidence["selected_title"],
+        "selected_title_sha256": dedup_key,
         "dedup_key": dedup_key,
         "flow_submitted": submitted,
         **classify_states(
@@ -602,8 +603,8 @@ def run_literature_micro_visual(
     deps["record_dedup"](root, {
         "job_id": job_id,
         "article_id": evidence["article_id"],
-        "selected_sentence": evidence["selected_sentence"],
-        "selected_sentence_sha256": dedup_key,
+        "selected_title": evidence["selected_title"],
+        "selected_title_sha256": dedup_key,
         "visual_prompt_sha256": visual_hash,
         "scene_recipe_sha256": recipe_hash,
         "flow_submitted": submitted,
