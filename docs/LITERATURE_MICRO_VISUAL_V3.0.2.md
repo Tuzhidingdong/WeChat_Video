@@ -70,9 +70,9 @@ Flow 不接收中文标题、科学结论、claims、source excerpts 或文章�
 | 项 | V3.0.1 | V3.0.2 |
 |---|---|---|
 | Flow 画面文字 | Flow 生成中文原句 | 禁止任何画面文字 |
-| 选中句用途 | display_text 送入 Flow | draft_title 写入视频号标题字段 |
+| 文字素材用途 | 口播稿段落作为画面文字 | 独立 title_candidates 只写入草稿标题 |
 | evidence_metadata | 只进台账 | 不变 |
-| 草稿标题来源 | 已有 channels_title / summary_title | 选中的摘要原句 |
+| 草稿标题来源 | 旧摘要字段 | 经 claims 证据关联的独立标题候选 |
 | 标题回读 | 仅草稿存在 | 还需标题与 draft_title 完全一致 |
 
 ---
