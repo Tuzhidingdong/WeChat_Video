@@ -353,11 +353,11 @@ def download_generation_result(
     )
     item.click(timeout=10000)
 
-    # Flow's resolution chooser must remain inside the same menu instance.
-    # If the UI replaces it with an unlinked/global menu, stop instead of
-    # accidentally selecting an option belonging to another historical card.
+    # Download opens a submenu. Bind that submenu to the exact Download
+    # menuitem that was clicked, rather than searching every visible menu.
+    resolution_menu, resolution_menu_id = _menu_for_trigger(page, item)
     resolution = _wait_for_scoped_menu_item(
-        bound_menu,
+        resolution_menu,
         ORIGINAL_SIZE_MENU_ITEM,
         timeout_ms=menu_timeout_ms,
         label="Original size option",
