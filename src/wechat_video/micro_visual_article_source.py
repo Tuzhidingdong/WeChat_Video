@@ -69,11 +69,11 @@ def _micro_visual_content_prompt(
     paragraphs: list[dict[str, Any]],
 ) -> str:
     """Ask for scientific evidence and title candidates, never a narration script."""
-    previews = "\\n".join(
+    previews = "\n".join(
         f"paragraph_index {item['paragraph_index']}: {item['text'][:160]}"
         for item in paragraphs
     )
-    return f\\"\\"\\"
+    return f"""
 Analyze this scientific article for the BAT 3 silent micro-visual video workflow.
 The article.json, article.md and images.json attachments are the only evidence.
 Do not write a script, narration, voiceover, subtitles, spoken text, display text,
@@ -108,14 +108,14 @@ Requirements:
 
 Indexed article paragraphs:
 {previews}
-\\"\\"\\".strip()
-    
+""".strip()
+
 
 def _processed_article_ids(root: Path) -> set[str]:
     """Only the second BAT's own rule applies at article level.
 
-    The micro-visual pipeline's de-duplication is sentence-level (see
-    ``micro_visual_dedup``); an earlier Flow submission for one sentence must
+    The micro-visual pipeline's de-duplication is title-level (see
+    ``micro_visual_dedup``); an earlier Flow submission for one title must
     not exclude the whole article from the second BAT's discovery/selection.
     """
     return set(daily_pipelines._existing_article_ids(root / "outputs"))
@@ -278,9 +278,8 @@ def prepare_article_summary(
     atomic_json(summary_path, summary)
     atomic_json(planner_dir / "planner_run_report.json", planner_metadata)
 
-    # Keep this path short: Manim appends a deep partial_movie_files tree and
-    # Windows has a 260-character path limit. Each attempt gets an isolated,
-    # short root so failed attempts are never deleted or overwritten.
+    # Each attempt gets an isolated output root so failed attempts are never
+    # deleted or overwritten.
     outputs_root = root / "outputs"
     attempt = len(list(outputs_root.glob("mv[0-9]*"))) + 1 if outputs_root.is_dir() else 1
     summary_root = outputs_root / f"mv{attempt}"
