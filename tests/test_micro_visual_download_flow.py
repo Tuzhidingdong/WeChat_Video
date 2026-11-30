@@ -1,9 +1,9 @@
-"""Real-UI-step tests for Flow download: card menu -> Download -> 720p."""
+"""Real-UI-step tests for Flow download: card menu -> Download -> Original size."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
-import re
 
 import pytest
 
@@ -224,10 +224,12 @@ def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) 
     assert page.clicks == ["Download", "720p Original size"]
     assert result["state"] == "DOWNLOAD_SUCCESS"
     assert result["sha256"]
+    assert result["selected_resolution_label"] == "720p Original size"
+    assert result["resolution_kind"] == "ORIGINAL_SIZE"
     assert (tmp_path / "flow_original_size.mp4").is_file()
 
 
-def test_720p_menu_item_waits_for_async_menu_render(tmp_path: Path) -> None:
+def test_original_size_item_waits_for_async_menu_render(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4(), reveal_after_waits=2)
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
@@ -276,7 +278,7 @@ def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
     assert page.clicks == ["Download"]
 
 
-def test_download_fails_closed_when_720p_item_is_absent(tmp_path: Path) -> None:
+def test_download_fails_closed_when_original_size_item_is_absent(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4(), resolution_items=[])
     with pytest.raises(FlowResultError, match="did not become visible") as exc:
         download_generation_result(
@@ -286,7 +288,7 @@ def test_download_fails_closed_when_720p_item_is_absent(tmp_path: Path) -> None:
     assert page.clicks == ["Download"]
 
 
-def test_download_fails_closed_when_active_menu_has_duplicate_720p_items(tmp_path: Path) -> None:
+def test_download_fails_closed_when_active_menu_has_duplicate_original_size_items(tmp_path: Path) -> None:
     page = _FakePage(
         mp4=_mp4(),
         resolution_items=["720p Original size", "720p Original size"],
