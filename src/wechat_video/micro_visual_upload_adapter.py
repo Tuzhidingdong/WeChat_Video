@@ -35,12 +35,16 @@ def _resolve_uploader_session(
     config: dict[str, Any],
     config_override: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], str]:
-    """Connect to the already-running uploader Edge when reuse-only is enabled."""
+    """Connect only to the explicitly configured, already-running uploader Edge.
+
+    BAT 3 must never create a replacement browser when its reuse-only profile or
+    session metadata is missing. The caller therefore has to supply the explicit
+    authenticated-session override; all uncertainty fails closed.
+    """
     if not (config_override and config_override.get("reuse_existing_only") is True):
-        return cu.ensure_edge_session(
-            root,
-            open_url=str(config["platform_url"]),
-            config_override=config_override,
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "reuse-only uploader session is not configured; refusing to launch a new Edge window",
         )
 
     effective = {**config, **config_override}
@@ -419,7 +423,11 @@ def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) 
     # readiness gate runs in channels_uploader immediately before the click.
     reasons: list[str] = []
     handle = button.get("handle")
-    if not button.get("enabled") or handle is None or not handle.is_enabled():
+    try:
+        live_enabled = bool(button.get("enabled")) and handle is not None and bool(handle.is_enabled())
+    except Exception:  # noqa: BLE001 - a detached/stale handle is not safe to act on
+        live_enabled = False
+    if not live_enabled:
         reasons.append("not enabled")
     if reasons:
         raise MicroVisualUploadError(

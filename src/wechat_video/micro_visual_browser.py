@@ -346,6 +346,7 @@ class FlowBrowserController:
         """
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         last_page = flow_pages[-1] if flow_pages else None
+        last_new_project_action_error = None
 
         while time.monotonic() < deadline:
             pages = [
@@ -385,6 +386,7 @@ class FlowBrowserController:
                 except MicroVisualBrowserError as exc:
                     if "ambiguous" in str(exc).casefold():
                         raise
+                    last_new_project_action_error = str(exc)
                     last_page = page
                     continue
                 actions.append((page, action))
@@ -409,10 +411,14 @@ class FlowBrowserController:
 
         url = str(getattr(last_page, "url", "") or "")
         details = self._visible_text_entries(last_page) if last_page is not None else []
+        action_detail = (
+            f"; last_new_project_action_error={last_new_project_action_error}"
+            if last_new_project_action_error else ""
+        )
         raise MicroVisualBrowserError(
             "FAILED",
             "Flow project-list controls did not become ready before timeout; "
-            f"url={url}; visible_text_entries={details}",
+            f"url={url}; visible_text_entries={details}{action_detail}",
         )
 
     def _wait_for_prompt(self, selector: str, timeout_seconds: float) -> Any:
