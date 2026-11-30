@@ -1,0 +1,15 @@
+HEAD=cdf8ef61eee032e53055f032053ebc32400864a7
+STATUS=
+BAT_SHA=de7c31aa077a71328d0bba7018682a623c8123fe69cf02f0d2a45928d3d9b476
+=== BAT2 shared files unchanged? ===
+src/wechat_video/planner_output_schema.py unchanged=True blob=d91680fdfa173b8c file_sha=693a7cab96e2d798
+src/wechat_video/article_source.py unchanged=True blob=19dba1da021473b4 file_sha=57ea0df2a0275357
+src/wechat_video/daily_pipelines.py unchanged=True blob=ecf1acba90ab3138 file_sha=2776f9674d7e6940
+src/wechat_video/article_summary.py unchanged=True blob=ec83e1f7c6e39c4b file_sha=f6bd55d3125dc822
+src/wechat_video/planner_summary_adapter.py unchanged=True blob=ca85d06410f95bf7 file_sha=32bc65e08830bfd2
+SHA config/micro_visual.json=18f0209a8e95dd4bd13767a1564a8ef22d90959738f08bbbbcddb53377d93cad
+SHA src/wechat_video/micro_visual_planner_schema.py=250cae8528f61819d9dd384e57e08bccce3f9818a87860c667969315567c8c4e
+SHA src/wechat_video/micro_visual_content_summary.py=8862078f768a03f0ec115988fe7d77e215806962a74d61f213a27af13e30fdd2
+SHA src/wechat_video/micro_visual_pipeline.py=30cbbb2ec5100e98ee27a9a1b90c04af838e7f61f8d6d23cdfb1be8ed95ab5f3
+CONFIG stop_before_flow_submit=False job_id_suffix=None model=Omni Flash 1.2 duration=15 aspect=9:16 res=720p count=1
+IMPORT=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\src\wechat_video\__init__.py
