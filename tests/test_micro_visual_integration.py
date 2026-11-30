@@ -61,7 +61,9 @@ def test_bat3_planner_prompt_requests_content_and_titles_not_a_script() -> None:
         {"paragraph_index": 1, "text": "结构表征显示界面形貌发生变化。"},
     ]
     prompt = _micro_visual_content_prompt(
-        {"article": {"article_id": ARTICLE_A}, "markdown_sha256": SHA_A}, paragraphs
+        {"article": {"article_id": ARTICLE_A}, "markdown_sha256": SHA_A},
+        paragraphs,
+        requested_title="液滴薄膜铺展",
     )
     flattened = _single_line_prompt(prompt)
     assert "title_candidates" in flattened
@@ -70,6 +72,8 @@ def test_bat3_planner_prompt_requests_content_and_titles_not_a_script() -> None:
     assert "200-208" not in flattened
     assert "one-minute summary" in flattened
     assert "title candidates are draft-title metadata only" in flattened.lower()
+    assert "user-requested title candidate" in flattened.lower()
+    assert "液滴薄膜铺展" in flattened
     assert "paragraph_index 0" in flattened
 
 
