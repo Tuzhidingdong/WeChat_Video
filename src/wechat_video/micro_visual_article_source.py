@@ -1,30 +1,24 @@
-"""Compose the second BAT's mature discovery -> Planner -> Article Summary chain.
+"""Acquire a fresh research article and produce BAT 3's visual-content brief.
 
-This module intentionally reuses the production helpers from
-``daily_pipelines`` / ``upstream_article_source`` / ``article_summary`` instead
-of reimplementing article discovery, planning or QA. It stops after a fresh
-Article Summary is generated; it never renders or publishes the literature
-reading video itself.
+Article discovery and source materialization are shared with the daily research
+pipeline. The planner contract itself is BAT 3-specific and contains no narration
+or reading-video fields.
 """
 from __future__ import annotations
 
 import json
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import article_summary, channels_uploader as cu, daily_pipelines, upstream_article_source
+from . import channels_uploader as cu, daily_pipelines, upstream_article_source
 from .article_source import load_article_package
+from .micro_visual_content_adapter import adapt_micro_visual_content
 from .micro_visual_content_summary import (
     SUMMARY_TYPE, MicroVisualContentSummaryError, generate_content_only_summary,
 )
-from .micro_visual_summary_source import (
-    _evidence_index, _load_required, find_candidate_summaries,
-)
-from .planner_summary_adapter import adapt_planner_output
-from . import planner_output_schema as _planner_schema
-from .planner_output_schema import validate_planner_output
+from .micro_visual_planner_schema import validate_micro_visual_planner_output
+from .micro_visual_summary_source import find_candidate_summaries
 from .source_paragraphs import build_paragraph_index
 
 ARTICLE_SOURCE_READY = "ARTICLE_SOURCE_READY"
@@ -32,85 +26,13 @@ SKIPPED_NO_NEW_ARTICLE = "SKIPPED_NO_NEW_ARTICLE"
 BLOCKED_ARTICLE_SOURCE = "BLOCKED_ARTICLE_SOURCE"
 
 
-_DURATION_ONLY_WARNING = "preferred_55_to_65_second_duration"
-
-
 def find_fresh_summary_candidates(
     project_root: Path,
     *,
     input_root: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Strict candidate scan, plus one scoped exception for this third task.
-
-    The third BAT never uses the literature-reading video. A summary whose only
-    technical warning is the preferred 55-65s duration check is still a valid
-    source for the micro-visual sentence selection. No other warning or failure
-    is accepted, and no QA artifact is modified.
-    """
-    standard = find_candidate_summaries(project_root, input_root=input_root)
-    if standard:
-        return standard
-    outputs = Path(input_root).resolve() if input_root is not None else project_root.resolve() / "outputs"
-    if not outputs.is_dir():
-        return []
-    accepted: list[dict[str, Any]] = []
-    for manifest_path in sorted(outputs.glob("*/article_summary_manifest.json")):
-        run_dir = manifest_path.parent
-        try:
-            manifest = _load_required(manifest_path, "article_summary_manifest.json")
-            summary = _load_required(run_dir / "summary.json", "summary.json")
-            content_qa = _load_required(
-                run_dir / "content_qa_report.json", "content_qa_report.json"
-            )
-            if str(content_qa.get("status")) != "PASS_WITH_WARNINGS":
-                continue
-            if content_qa.get("source_article_sha256_matched") is not True:
-                continue
-            if str(manifest.get("content_type")) != "article_summary":
-                continue
-            article_id = str(manifest.get("article_id") or "")
-            if not article_id or article_id != str(summary.get("article_id") or ""):
-                continue
-            sha = str(manifest.get("source_article_sha256") or "")
-            if not sha or sha.casefold() != str(summary.get("source_article_sha256") or "").casefold():
-                continue
-            _evidence_index(summary)
-            if not (isinstance(summary.get("speech_units"), list) and summary["speech_units"]):
-                continue
-            qa = _load_required(run_dir / "qa_report.json", "qa_report.json")
-            checks = qa.get("checks")
-            if not isinstance(checks, list):
-                continue
-            unexpected = [
-                item for item in checks
-                if isinstance(item, dict)
-                and str(item.get("status")) not in {"PASS", "WARN"}
-                or isinstance(item, dict)
-                and str(item.get("status")) == "WARN"
-                and str(item.get("check")) != _DURATION_ONLY_WARNING
-            ]
-            if unexpected or not any(
-                isinstance(item, dict) and str(item.get("check")) == _DURATION_ONLY_WARNING
-                for item in checks
-            ):
-                continue
-            accepted.append({
-                "run_dir": str(run_dir),
-                "manifest_path": str(manifest_path),
-                "article_id": article_id,
-                "source_article_sha256": sha,
-                "summary_title": str(summary.get("summary_title") or ""),
-                "channels_title": str(summary.get("channels_title") or ""),
-                "core_thesis": str(summary.get("core_thesis") or ""),
-                "article_title": str(manifest.get("article_title") or ""),
-                "summary": summary,
-                "claim_index": _evidence_index(summary),
-                "content_qa": content_qa,
-                "duration_warning_accepted": True,
-            })
-        except Exception:  # noqa: BLE001 - fail closed on any malformed run
-            continue
-    return accepted
+    """Read only summaries written under BAT 3's dedicated content contract."""
+    return find_candidate_summaries(project_root, input_root=input_root)
 
 
 class MicroVisualArticleSourceError(RuntimeError):
@@ -134,11 +56,7 @@ def _single_line_prompt(prompt: str) -> str:
 
 
 def _planner_config(daily_cfg: dict[str, Any]) -> dict[str, Any]:
-    """Use the dedicated planner agent with the production-proven Han budget.
-
-    The second BAT's ``daily-content-planner`` agent is left unchanged; only
-    this third-task integration selects its own budget-compatible agent.
-    """
+    """Select the dedicated evidence-only planner for the third BAT."""
     config = json.loads(json.dumps(daily_cfg))
     opencode_cfg = dict(config.get("opencode") or {})
     opencode_cfg["agent"] = "micro-visual-content-planner"
@@ -146,55 +64,52 @@ def _planner_config(daily_cfg: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
-@contextmanager
-def _production_han_bounds():
-    """Use the production 200-208 Han bounds for this third-task validation."""
-    original = (_planner_schema._MIN_SPOKEN_HAN, _planner_schema._MAX_SPOKEN_HAN)
-    _planner_schema._MIN_SPOKEN_HAN, _planner_schema._MAX_SPOKEN_HAN = 200, 208
-    try:
-        yield
-    finally:
-        _planner_schema._MIN_SPOKEN_HAN, _planner_schema._MAX_SPOKEN_HAN = original
-
-
-@contextmanager
-def _production_tts_budget():
-    """Use production's calibrated one-minute TTS budget for this run only."""
-    original = article_summary.load_article_summary_tts_config
-
-    def patched(project_root: Path) -> dict[str, Any]:
-        value = json.loads(json.dumps(original(project_root)))
-        policy = value.setdefault("duration_policy", {})
-        policy.setdefault("target_cjk_characters", {})["minimum"] = 200
-        policy["target_cjk_characters"]["maximum"] = 208
-        policy["expected_cjk_characters_per_second_at_reference_rate"] = 3.76
-        # The third BAT consumes only this run's structured summary/QA/evidence
-        # as micro-visual input; it never renders or publishes this literature
-        # video. Local TTS here speaks faster than the one-minute calibration,
-        # so the minimum programme gate is scoped down for this path only.
-        policy["minimum_programme_seconds"] = 40
-        policy["maximum_programme_seconds"] = 80
-        return value
-
-    article_summary.load_article_summary_tts_config = patched
-    try:
-        yield
-    finally:
-        article_summary.load_article_summary_tts_config = original
-
-
-def _literature_prompt(package: dict[str, Any], paragraphs: list[dict[str, Any]]) -> str:
-    prompt = daily_pipelines._literature_prompt(
-        package["article"], str(package["markdown_sha256"]), paragraphs
+def _micro_visual_content_prompt(
+    package: dict[str, Any],
+    paragraphs: list[dict[str, Any]],
+) -> str:
+    """Ask for scientific evidence and title candidates, never a narration script."""
+    previews = "\\n".join(
+        f"paragraph_index {item['paragraph_index']}: {item['text'][:160]}"
+        for item in paragraphs
     )
-    flattened = _single_line_prompt(prompt).replace(
-        "222-235 Chinese Han characters", "200-208 Chinese Han characters"
-    )
-    return flattened + (
-        " Every beat.claim_ids must be a subset of its own speech unit's claim_ids; "
-        "beat_id must equal that unit's visual_beat_id."
-    )
+    return f\\"\\"\\"
+Analyze this scientific article for the BAT 3 silent micro-visual video workflow.
+The article.json, article.md and images.json attachments are the only evidence.
+Do not write a script, narration, voiceover, subtitles, spoken text, display text,
+speech units, timing, pauses, storyboard beats, or scene-by-scene sequence.
+Do not write a one-minute summary. Produce a compact research-content brief only.
 
+Return exactly one JSON object with this schema_version 1 structure and no extra fields:
+{{
+  "schema_version": 1,
+  "core_thesis": "one concise, accurate statement of the central scientific finding",
+  "thesis_claim_ids": ["C1"],
+  "claims": [
+    {{"claim_id": "C1", "statement": "one source-grounded scientific fact",
+     "source_ref": {{"paragraph_index": 0}}}}
+  ],
+  "title_candidates": [
+    {{"title_id": "T1", "title": "6-16 Chinese characters for the video draft title",
+     "claim_ids": ["C1"]}}
+  ]
+}}
+
+Requirements:
+- Extract 3-8 important scientific claims where the article supports them; fewer are acceptable only when the source is genuinely limited.
+- Each claim must be a factual statement with its exact source paragraph identified by paragraph_index.
+- Preserve values, units, experimental conditions, comparisons, limitations and uncertainty exactly in meaning.
+- Never invent results, numerical values, mechanisms, materials, causal relationships or visual details.
+- Generate 2-5 independent Chinese video-title candidates. Each title must be 6-16 characters, concise and faithful to its linked claims.
+- Title candidates are draft-title metadata only. They are not narration, subtitles, on-screen text, or a sentence to be read aloud.
+- Every title must reference one or more claim IDs. thesis_claim_ids must also reference existing claims.
+- Do not include source excerpts in the JSON; the application extracts exact excerpts from the referenced article paragraphs.
+- Return JSON only. Do not include article IDs, hashes, URLs or image metadata; the application owns those values.
+
+Indexed article paragraphs:
+{previews}
+\\"\\"\\".strip()
+    
 
 def _processed_article_ids(root: Path) -> set[str]:
     """Only the second BAT's own rule applies at article level.
@@ -229,19 +144,13 @@ def prepare_article_summary(
         "materialize", upstream_article_source.materialize_upstream_article_package
     )
     run_planner = overrides.get("run_planner", daily_pipelines._run_content_planner)
-    # BAT 3 must never run the BAT 2 reading-video generator (TTS, WordBoundary,
-    # captions, Manim, mix and reading-video QA). Injected test doubles using the
-    # old key keep working; production uses the content-only generator.
-    generate = (
-        overrides.get("run_content_only_summary")
-        or overrides.get("run_article_summary")
-        or generate_content_only_summary
-    )
+    # This path writes the evidence-only BAT 3 content brief; it never calls BAT 2.
+    generate = overrides.get("run_content_only_summary", generate_content_only_summary)
     find_summaries = overrides.get("find_candidate_summaries", find_fresh_summary_candidates)
     load_package = overrides.get("load_package", load_article_package)
     build_index = overrides.get("build_paragraph_index", build_paragraph_index)
-    validate = overrides.get("validate_planner_output", validate_planner_output)
-    adapt = overrides.get("adapt_planner_output", adapt_planner_output)
+    validate = overrides.get("validate_micro_visual_planner_output", validate_micro_visual_planner_output)
+    adapt = overrides.get("adapt_micro_visual_content", adapt_micro_visual_content)
     atomic_json = overrides.get("atomic_json", daily_pipelines._atomic_json)
 
     daily_cfg = load_daily_config(root)
@@ -337,7 +246,7 @@ def prepare_article_summary(
     planner_result = run_planner(
         root,
         _planner_config(daily_cfg),
-        prompt=_literature_prompt(package, paragraphs),
+        prompt=_micro_visual_content_prompt(package, paragraphs),
         attachments=attachments,
     )
     planner_metadata = planner_result.pop("_planner_run_metadata", {})
@@ -347,22 +256,17 @@ def prepare_article_summary(
             f"planner blocked: {planner_result.get('error')}: {planner_result.get('reason', '')}",
         )
     try:
-        with _production_han_bounds():
-            validated = validate(
-                planner_result,
-                article_id=str(package["article"]["article_id"]),
-                article_sha256=str(package["markdown_sha256"]),
-                image_ids=set(package["images"]),
-            )
+        validated = validate(
+            planner_result,
+            article_id=str(package["article"]["article_id"]),
+            article_sha256=str(package["markdown_sha256"]),
+            paragraph_count=len(paragraphs),
+        )
         summary = adapt(validated, package=package, paragraphs=paragraphs)
     except Exception as exc:  # noqa: BLE001 - planner contract failures fail closed
         raise MicroVisualArticleSourceError(
             BLOCKED_ARTICLE_SOURCE, f"planner output rejected: {exc}"
         ) from exc
-    summary["cover_duration_ms"] = int(lit.get("cover_duration_ms", 1500))
-    summary["outro_duration_ms"] = int(lit.get("outro_duration_ms", 1800))
-    summary["source_line"] = "成核生长 · 文献精读"
-
     article_id = str(package["article"]["article_id"])
     suffix = str(config.get("job_id_suffix") or "").strip()
     job_id = f"{datetime.now().strftime('%Y%m%d')}_{article_id}_micro_visual"
@@ -400,7 +304,7 @@ def prepare_article_summary(
     else:
         # A partial directory from a previous failed attempt is never deleted or
         # overwritten; this attempt gets its own isolated summary output root.
-        # No TTS budget patch: the content-only generator never calls Edge-TTS.
+        # The content-only generator stores evidence and title candidates only.
         generate_kwargs = {
             "article_dir": package_dir,
             "summary_path": summary_path,
