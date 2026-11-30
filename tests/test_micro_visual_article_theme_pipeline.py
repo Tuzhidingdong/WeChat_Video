@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -167,7 +166,7 @@ def test_prompt_changes_with_article_theme_but_keeps_fixed_constraints() -> None
 
 def test_final_flow_prompt_uses_stage_b_theme_not_fixed_template(tmp_path: Path) -> None:
     summary_path = tmp_path / "planner_summary.json"
-    shutil.copy2(PLANNER_SUMMARY, summary_path)
+    _write_content_brief(summary_path)
     summary_root = tmp_path / "outputs" / "mv1"
     summary_run_dir = generate_content_only_summary(
         ROOT, article_dir=ARTICLE_DIR, summary_path=summary_path,
