@@ -1,21 +1,15 @@
-"""Read-only Article Summary input adapter for the micro-visual pipeline.
-
-This module never reads the original paper, PDF, SI, or re-runs the planner.
-It only reads existing Article Summary outputs and binds a summary sentence to
-the claim evidence that is already recorded there.
-"""
+"""Read-only adapter for BAT 3 scientific content briefs and title candidates."""
 from __future__ import annotations
 
 import hashlib
-import re
+import json
 from pathlib import Path
 from typing import Any
 
-from .article_source import _read_json
-from .planner_output_schema import _CJK_RE
-
+SUMMARY_TYPE = "micro_visual_content_only"
+CONTENT_TYPE = "micro_visual_content"
 SKIPPED_NO_ELIGIBLE_SUMMARY = "SKIPPED_NO_ELIGIBLE_SUMMARY"
-SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE = "SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE"
+SKIPPED_NO_VISUALLY_SUITABLE_TITLE = "SKIPPED_NO_VISUALLY_SUITABLE_TITLE"
 
 _VISUAL_HINTS = (
     "颗粒", "液滴", "薄膜", "表面", "孔隙", "介孔", "界面", "乳", "胶束", "铺展",
@@ -25,36 +19,35 @@ _ABSTRACT_HINTS = ("总之", "综上", "研究表明", "本文提出", "理论�
 
 
 class MicroVisualSourceError(ValueError):
-    """Raised when an Article Summary cannot be used as micro-visual input."""
+    """Raised when a BAT 3 content brief cannot be used."""
 
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def han_count(value: str) -> int:
-    """Count Chinese Han characters; punctuation, digits and Latin are excluded."""
-    return len(_CJK_RE.findall(value))
+def title_key(article_id: str, sha256: str, title: str) -> str:
+    return hashlib.sha256(
+        f"{article_id}|{sha256}|{title}".encode("utf-8")
+    ).hexdigest()
 
 
 def _load_required(path: Path, label: str) -> dict[str, Any]:
     if not path.is_file():
         raise MicroVisualSourceError(f"missing {label}: {path}")
     try:
-        value = _read_json(path)
-    except Exception as exc:  # noqa: BLE001 - fail closed on any malformed input
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
         raise MicroVisualSourceError(f"cannot read {label}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise MicroVisualSourceError(f"{label} must be a JSON object")
     return value
 
 
 def _evidence_index(summary: dict[str, Any]) -> dict[str, dict[str, str]]:
     claims = summary.get("claims")
     if not isinstance(claims, list) or not claims:
-        raise MicroVisualSourceError("summary has no claims")
+        raise MicroVisualSourceError("content brief has no claims")
     index: dict[str, dict[str, str]] = {}
     for claim in claims:
         if not isinstance(claim, dict):
@@ -73,11 +66,15 @@ def _is_eligible(
     summary: dict[str, Any],
     content_qa: dict[str, Any],
 ) -> bool:
+    if _text(manifest.get("content_type")) != CONTENT_TYPE:
+        return False
+    if _text(manifest.get("summary_type")) != SUMMARY_TYPE:
+        return False
+    if int(summary.get("schema_version") or 0) != 2:
+        return False
     if _text(content_qa.get("status")) != "PASS":
         return False
     if content_qa.get("source_article_sha256_matched") is not True:
-        return False
-    if _text(manifest.get("content_type")) != "article_summary":
         return False
     article_id = _text(manifest.get("article_id"))
     if not article_id or article_id != _text(summary.get("article_id")):
@@ -85,12 +82,16 @@ def _is_eligible(
     sha = _text(manifest.get("source_article_sha256"))
     if not sha or sha.casefold() != _text(summary.get("source_article_sha256")).casefold():
         return False
+    if not _text(manifest.get("summary_sha256")):
+        return False
     try:
         _evidence_index(summary)
     except MicroVisualSourceError:
         return False
-    units = summary.get("speech_units")
-    return isinstance(units, list) and bool(units)
+    titles = summary.get("title_candidates")
+    if not isinstance(titles, list) or not titles:
+        return False
+    return True
 
 
 def find_candidate_summaries(
@@ -98,11 +99,7 @@ def find_candidate_summaries(
     *,
     input_root: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """Scan existing runs one level deep, mirroring _existing_article_ids().
-
-    ``input_root`` may point to another workspace's outputs directory and is
-    used read-only; pipeline outputs still go under the local project root.
-    """
+    """Scan only fresh BAT 3 content briefs; BAT 2 reading summaries are excluded."""
     outputs = (
         Path(input_root).resolve()
         if input_root is not None
@@ -115,137 +112,98 @@ def find_candidate_summaries(
         run_dir = manifest_path.parent
         try:
             manifest = _load_required(manifest_path, "article_summary_manifest.json")
-            summary = _load_required(run_dir / "summary.json", "summary.json")
-            content_qa = _load_required(
-                run_dir / "content_qa_report.json", "content_qa_report.json"
-            )
+            summary_path = run_dir / "summary.json"
+            summary = _load_required(summary_path, "summary.json")
+            content_qa = _load_required(run_dir / "content_qa_report.json", "content_qa_report.json")
             if not _is_eligible(manifest, summary, content_qa):
                 continue
-        except MicroVisualSourceError:
+            digest = hashlib.sha256(summary_path.read_bytes()).hexdigest()
+            if digest.casefold() != _text(manifest.get("summary_sha256")).casefold():
+                continue
+            candidates.append({
+                "run_dir": str(run_dir),
+                "manifest_path": str(manifest_path),
+                "article_id": _text(manifest["article_id"]),
+                "source_article_sha256": _text(manifest["source_article_sha256"]),
+                "core_thesis": _text(summary.get("core_thesis")),
+                "article_title": _text(manifest.get("article_title")),
+                "summary": summary,
+                "claim_index": _evidence_index(summary),
+                "content_qa": content_qa,
+            })
+        except (OSError, MicroVisualSourceError, ValueError):
             continue
-        candidates.append({
-            "run_dir": str(run_dir),
-            "manifest_path": str(manifest_path),
-            "article_id": _text(manifest["article_id"]),
-            "source_article_sha256": _text(manifest["source_article_sha256"]),
-            "summary_title": _text(summary.get("summary_title")),
-            "channels_title": _text(summary.get("channels_title")),
-            "core_thesis": _text(summary.get("core_thesis")),
-            "article_title": _text(manifest.get("article_title")),
-            "summary": summary,
-            "claim_index": _evidence_index(summary),
-            "content_qa": content_qa,
-        })
     return candidates
 
 
-def sentence_key(article_id: str, sha256: str, sentence: str) -> str:
-    return hashlib.sha256(
-        f"{article_id}|{sha256}|{sentence}".encode("utf-8")
-    ).hexdigest()
-
-
 def resolve_draft_title(
-    evidence: dict[str, Any], summary: dict[str, Any]
+    evidence: dict[str, Any],
+    summary: dict[str, Any],
 ) -> tuple[str | None, str | None]:
-    """Resolve a 6-16 character Channels title before any Flow submission.
-
-    The selected scientific sentence remains the visual/evidence source. When
-    it is too long for the Channels short-title field, use only the frozen
-    summary's own channels_title/summary_title; never invent or rewrite text.
-    """
-    selected = _text(evidence.get("draft_title") or evidence.get("selected_sentence"))
+    """Resolve the already-reviewed independent title candidate for Channels."""
+    selected = _text(evidence.get("draft_title") or evidence.get("selected_title"))
     if 6 <= len(selected) <= 16:
-        return selected, "selected_summary_sentence"
-    for field in ("channels_title", "summary_title"):
-        candidate = _text(summary.get(field))
-        if 6 <= len(candidate) <= 16:
-            return candidate, field
+        return selected, _text(evidence.get("selected_title_source")) or "title_candidate"
+    for item in summary.get("title_candidates") or []:
+        if isinstance(item, dict):
+            title = _text(item.get("title"))
+            if 6 <= len(title) <= 16:
+                return title, f"title_candidates:{_text(item.get('title_id'))}"
     return None, None
 
 
-def _claim_ids_for_sentence(candidate: dict[str, Any], sentence: str) -> list[str]:
-    """Resolve claim IDs from the speech unit that contains this exact sentence."""
-    summary = candidate["summary"]
-    claim_index = candidate["claim_index"]
-    for unit in summary.get("speech_units") or []:
-        if not isinstance(unit, dict):
-            continue
-        if _text(unit.get("spoken_text")) != sentence:
-            continue
-        refs = [_text(x) for x in (unit.get("claim_ids") or [])]
-        if refs and all(ref in claim_index for ref in refs):
-            return refs
-    return []
+def _title_score(candidate: dict[str, Any], title: str, claim_ids: list[str]) -> tuple[int, int]:
+    claims = candidate["claim_index"]
+    evidence_text = " ".join(claims[cid]["statement"] for cid in claim_ids if cid in claims)
+    visual = sum(1 for word in _VISUAL_HINTS if word in title or word in evidence_text)
+    abstract = sum(1 for word in _ABSTRACT_HINTS if title.startswith(word))
+    return (visual * 2 - abstract, len(title))
 
 
-def _score(candidate: dict[str, Any], sentence: str) -> tuple[int, int]:
-    han = han_count(sentence)
-    visual = sum(1 for word in _VISUAL_HINTS if word in sentence)
-    abstract = sum(1 for word in _ABSTRACT_HINTS if sentence.startswith(word))
-    length_bonus = 2 if 12 <= han <= 28 else 0
-    return (visual * 2 + length_bonus - abstract, han)
-
-
-def select_sentence(
+def select_title(
     candidate: dict[str, Any],
     *,
     used_keys: set[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Pick one complete sentence from an existing summary and bind its evidence."""
+    """Choose a 6–16 character title candidate and bind it to source claims."""
     used_keys = used_keys or set()
-    options: list[tuple[tuple[int, int], str, list[str], str]] = []
+    options: list[tuple[tuple[int, int], dict[str, Any]]] = []
     seen: set[str] = set()
-
-    fields: list[tuple[str, str]] = []
-    for index, unit in enumerate(candidate["summary"].get("speech_units") or []):
-        if isinstance(unit, dict):
-            fields.append((_text(unit.get("spoken_text")), f"speech_units[{index}].spoken_text"))
-    fields.append((_text(candidate["summary"].get("core_thesis")), "core_thesis"))
-
-    for sentence, source_field in fields:
-        if not sentence or sentence in seen:
+    for item in candidate["summary"].get("title_candidates") or []:
+        if not isinstance(item, dict):
             continue
-        seen.add(sentence)
-        key = sentence_key(
-            candidate["article_id"], candidate["source_article_sha256"], sentence
-        )
+        title = _text(item.get("title"))
+        title_id = _text(item.get("title_id"))
+        claim_ids = [_text(value) for value in (item.get("claim_ids") or [])]
+        if (
+            not title_id or title in seen or not 6 <= len(title) <= 16
+            or not claim_ids or not set(claim_ids).issubset(candidate["claim_index"])
+        ):
+            continue
+        seen.add(title)
+        key = title_key(candidate["article_id"], candidate["source_article_sha256"], title)
         if key in used_keys:
             continue
-        claim_ids = _claim_ids_for_sentence(candidate, sentence)
-        if not claim_ids:
-            continue
-        options.append((_score(candidate, sentence), sentence, claim_ids, source_field))
-
+        evidence = [
+            {"claim_id": cid, "source_excerpt": candidate["claim_index"][cid]["source_excerpt"]}
+            for cid in claim_ids
+        ]
+        options.append((_title_score(candidate, title, claim_ids), {
+            "article_id": candidate["article_id"],
+            "source_article_sha256": candidate["source_article_sha256"],
+            "title_candidate_id": title_id,
+            "selected_title": title,
+            "draft_title": title,
+            "selected_title_sha256": key,
+            "draft_title_sha256": key,
+            "selected_title_source": f"title_candidates:{title_id}",
+            "claim_ids": claim_ids,
+            "source_excerpt_references": evidence,
+            "source_excerpt": evidence[0]["source_excerpt"],
+            "core_thesis": candidate["core_thesis"],
+            "article_title": candidate["article_title"],
+        }))
     if not options:
         return None
-    options.sort(key=lambda item: (-item[0][0], item[0][1], item[1]))
-    _, sentence, claim_ids, source_field = options[0]
-    evidence = [
-        {"claim_id": claim_id, "source_excerpt": candidate["claim_index"][claim_id]["source_excerpt"]}
-        for claim_id in claim_ids
-    ]
-    return {
-        "article_id": candidate["article_id"],
-        "source_article_sha256": candidate["source_article_sha256"],
-        "selected_sentence": sentence,
-        "draft_title": sentence,
-        "draft_title_sha256": sentence_key(
-            candidate["article_id"], candidate["source_article_sha256"], sentence
-        ),
-        "selected_title_sha256": sentence_key(
-            candidate["article_id"], candidate["source_article_sha256"], sentence
-        ),
-        "selected_text_source": source_field,
-        "selected_sentence_sha256": sentence_key(
-            candidate["article_id"], candidate["source_article_sha256"], sentence
-        ),
-        "han_characters": han_count(sentence),
-        "claim_ids": claim_ids,
-        "source_excerpt_references": evidence,
-        "source_excerpt": evidence[0]["source_excerpt"],
-        "summary_title": candidate["summary_title"],
-        "channels_title": candidate["channels_title"],
-        "core_thesis": candidate["core_thesis"],
-        "article_title": candidate["article_title"],
-    }
+    options.sort(key=lambda item: (-item[0][0], item[0][1], item[1]["selected_title"]))
+    return options[0][1]
