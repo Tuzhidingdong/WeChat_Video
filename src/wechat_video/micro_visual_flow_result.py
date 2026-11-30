@@ -24,7 +24,7 @@ DOWNLOAD_FAILED = "DOWNLOAD_FAILED"
 # "1K Original size" label. Match only the native/original-size choice; never
 # match an upscaled option such as "2K Upscaled" or "4K Upscaled".
 ORIGINAL_SIZE_MENU_ITEM = re.compile(
-    r"^(?:(?:\\d+(?:\\.\\d+)?\\s*[kK]|\\d{3,4}\\s*[pP])\\s+)?Original\\s+size$",
+    r"^(?:(?:\d+(?:\.\d+)?\s*[kK]|\d{3,4}\s*[pP])\s+)?Original\s+size$",
     re.IGNORECASE,
 )
 
@@ -36,7 +36,7 @@ class FlowResultError(RuntimeError):
 
 
 
-def _visible_menu_item_matches(page: Any, name: str) -> tuple[list[Any], int]:
+def _visible_menu_item_matches(page: Any, name: Any) -> tuple[list[Any], int]:
     """Return exact, visible menu items only from visible menu containers."""
     matches: list[Any] = []
     visible_menu_count = 0
