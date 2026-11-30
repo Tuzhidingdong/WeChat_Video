@@ -30,6 +30,49 @@ class MicroVisualUploadError(RuntimeError):
         self.state = state
 
 
+def _resolve_uploader_session(
+    root: Path,
+    config: dict[str, Any],
+    config_override: dict[str, Any] | None,
+) -> tuple[dict[str, Any], str]:
+    """Connect to the already-running uploader Edge when reuse-only is enabled."""
+    if not (config_override and config_override.get("reuse_existing_only") is True):
+        return cu.ensure_edge_session(
+            root,
+            open_url=str(config["platform_url"]),
+            config_override=config_override,
+        )
+
+    effective = {**config, **config_override}
+    profile_dir = cu._relative_config_path(
+        root, str(effective["edge_profile_dir"])
+    ).resolve()
+    session_path = cu._relative_config_path(
+        root, str(effective["session_file"])
+    )
+    if not session_path.is_file():
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "existing uploader session metadata is missing; refusing to launch a new Edge window",
+        )
+    try:
+        recorded = cu._read_json(session_path)
+        expected_headless = bool(recorded.get("headless", effective.get("headless", False)))
+        return cu._validate_existing_session(
+            root,
+            effective,
+            session_path,
+            profile_dir,
+            expected_headless=expected_headless,
+        )
+    except cu.UploadBlockedError as exc:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "existing uploader Edge session is not reusable; refusing to launch a new Edge window: "
+            + str(exc),
+        ) from exc
+
+
 def verify_uploader_identity(
     project_root: Path,
     *,
@@ -57,9 +100,18 @@ def verify_uploader_identity(
         return {**base, "verified": False, "reason": "account_identity_not_configured",
                 "login_required": False}
 
-    session, websocket = cu.ensure_edge_session(
-        root, open_url=home_url, config_override=config_override,
-    )
+    try:
+        session, websocket = _resolve_uploader_session(
+            root, config, config_override
+        )
+    except MicroVisualUploadError as exc:
+        return {
+            **base,
+            "verified": False,
+            "reason": "existing_uploader_session_unavailable",
+            "login_required": False,
+            "session_error": str(exc),
+        }
     base["session_pid"] = session.get("edge_pid")
     playwright, browser, context = cu._connect_playwright(websocket)
     page = None
@@ -492,7 +544,7 @@ def upload_micro_visual_run(
     *,
     source_run_id: str | None = None,
     reuse_existing_page: bool = True,
-    restart_browser: bool = True,
+    restart_browser: bool = False,
 ) -> dict[str, Any]:
     """Save a validated Flow MP4 as a draft and read it back exactly once."""
     root = project_root.resolve()
@@ -543,31 +595,32 @@ def upload_micro_visual_run(
     lifecycle = None
     try:
         cu._write_json_atomic(metadata_path, metadata)
-        try:
-            uploader_override = load_flow_config(root).get("_uploader_config_override")
-        except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
-            uploader_override = None
+        flow_config = load_flow_config(root)
+        uploader_override = flow_config.get("_uploader_config_override")
+        if not isinstance(uploader_override, dict):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                "existing uploader browser session is not configured; refusing a new Edge window",
+            )
         if restart_browser:
             lifecycle = restart_upload_browser(root, config, uploader_override)
 
-        # Preflight may have used an older uploader browser session. Reconfirm
-        # both account name and account_id after the lifecycle operation.
+        # Reconfirm identity in the same existing browser session. The normal
+        # BAT 3 path never restarts or replaces the user's authenticated Edge.
         post_restart_identity = verify_uploader_identity(
             root, config_override=uploader_override
         )
         if not post_restart_identity.get("verified"):
             raise MicroVisualUploadError(
                 BLOCKED_DRAFT_UPLOAD_ADAPTER,
-                "Channels account identity was not reconfirmed after browser restart: "
+                "Channels account identity was not reconfirmed in the existing uploader session: "
                 + str(post_restart_identity.get("reason") or "unknown reason"),
             )
 
         websocket_url = (lifecycle or {}).get("websocket")
         if not websocket_url:
-            _session, websocket_url = cu.ensure_edge_session(
-                root,
-                open_url=str(config["create_url"]),
-                config_override=uploader_override,
+            _session, websocket_url = _resolve_uploader_session(
+                root, config, uploader_override
             )
         playwright, browser, context = cu._connect_playwright(websocket_url)
     except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
