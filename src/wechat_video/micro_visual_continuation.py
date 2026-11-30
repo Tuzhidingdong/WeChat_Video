@@ -24,7 +24,7 @@ from .micro_visual_flow_result import (
     classify_states, download_generation_result, locate_generation_result,
 )
 from .micro_visual_plan import prompt_sha256
-from .micro_visual_summary_source import resolve_draft_title, sentence_key
+from .micro_visual_summary_source import title_key
 from .micro_visual_upload_adapter import (
     DRAFT_SAVED, upload_micro_visual_run, verify_uploader_identity,
 )
@@ -118,26 +118,30 @@ def continue_micro_visual_run(
     draft_title = (run_dir / "draft_title.txt").read_text(encoding="utf-8").strip()
     if draft_title != original_draft_title:
         raise ContinuationError("draft title mismatch")
-    summary_file = Path(str(binding.get("summary_run_dir") or "")) / "summary.json"
-    frozen_summary = (
-        json.loads(summary_file.read_text(encoding="utf-8"))
-        if summary_file.is_file() else {}
-    )
-    original_selected_sentence = str(
-        source_evidence.get("selected_sentence") or original_draft_title
+    if not 6 <= len(original_draft_title) <= 16:
+        raise ContinuationError("frozen draft title is outside the 6-16 character Channels title range")
+    # The job title is frozen before Flow submission. Never re-select it from a
+    # narration/script summary during continuation. Older jobs may only carry
+    # selected_sentence fields, so read them as metadata fallback, not as a script.
+    selected_title = str(
+        source_evidence.get("selected_title")
+        or source_evidence.get("selected_sentence")
+        or original_draft_title
     ).strip()
-    effective_title, title_source = resolve_draft_title(
-        {"draft_title": original_selected_sentence, "selected_sentence": original_selected_sentence},
-        frozen_summary,
+    if selected_title != original_draft_title:
+        raise ContinuationError("frozen selected title does not match the job draft title")
+    title_source = str(
+        source_evidence.get("selected_title_source")
+        or source_evidence.get("draft_title_source")
+        or "legacy_frozen_title"
     )
-    if effective_title is None:
-        raise ContinuationError("frozen summary has no valid 6-16 character title")
-    draft_title = effective_title
-    if draft_title != original_draft_title:
-        (run_dir / "draft_title_effective.txt").write_text(draft_title + "\n", encoding="utf-8")
-    effective_title_sha256 = sentence_key(
+    draft_title = original_draft_title
+    effective_title_sha256 = title_key(
         str(binding["article_id"]), str(binding["source_article_sha256"]), draft_title
     )
+    stored_title_sha = str(source_evidence.get("selected_title_sha256") or "")
+    if stored_title_sha and stored_title_sha.casefold() != effective_title_sha256.casefold():
+        raise ContinuationError("frozen title SHA mismatch")
     original_prompt = (run_dir / "flow_prompt.txt").read_text(encoding="utf-8").strip()
     if prompt_sha256(original_prompt) != str(binding.get("flow_prompt_sha256") or ""):
         raise ContinuationError("frozen prompt SHA mismatch")
@@ -197,9 +201,9 @@ def continue_micro_visual_run(
         "draft_title": draft_title,
         "draft_title_sha256": effective_title_sha256,
         "draft_title_source": title_source,
-        "selected_sentence": original_selected_sentence,
-        "selected_sentence_sha256": source_evidence.get("selected_sentence_sha256") or "",
+        "selected_title": draft_title,
         "selected_title_sha256": effective_title_sha256,
+        "title_candidate_id": source_evidence.get("title_candidate_id"),
         "claim_ids": source_evidence.get("claim_ids") or [],
         "source_excerpt": source_evidence.get("source_excerpt") or "",
         "source_excerpt_references": source_evidence.get("source_excerpt_references") or [],
