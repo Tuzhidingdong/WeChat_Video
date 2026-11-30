@@ -1,0 +1,37 @@
+......................................................F................. [ 41%]
+............F........................................................... [ 83%]
+.............................                                            [100%]
+================================== FAILURES ===================================
+______________ test_failed_generation_event_keeps_generation_id _______________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-637/test_failed_generation_event_k0')
+
+    def test_failed_generation_event_keeps_generation_id(tmp_path: Path) -> None:
+        page = _FlowPage()
+        capture = _capture(page, tmp_path)
+        capture.install()
+        capture.capture("SUBMITTED")
+        final = capture.finalize("BLOCKED_FLOW_DOWNLOAD", error="Audio generation failed")
+        event = json.loads((tmp_path / "job" / EVENT_NAME).read_text(encoding="utf-8"))
+        assert event["flow_generation_id"] == GENERATION_ID
+        assert event["flow_generation_status"] == "BLOCKED_FLOW_DOWNLOAD"
+>       assert event["flow_platform_error"] == "Audio generation failed"
+E       AssertionError: assert None == 'Audio generation failed'
+
+tests\test_micro_visual_upstream_and_flow_id.py:198: AssertionError
+____________ test_result_locator_uses_aria_tile_and_download_menu _____________
+
+    def test_result_locator_uses_aria_tile_and_download_menu() -> None:
+        page = _FakeLocator(1)
+        located = locate_generation_result(page, {}, timeout_seconds=1)  # type: ignore[arg-type]
+>       assert located["state"] == RESULT_LOCATED
+E       AssertionError: assert 'RESULT_NOT_LOCATED' == 'RESULT_LOCATED'
+E         
+E         - RESULT_LOCATED
+E         + RESULT_NOT_LOCATED
+E         ?      ++++
+
+tests\test_micro_visual_root_cause_fixes.py:155: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_micro_visual_upstream_and_flow_id.py::test_failed_generation_event_keeps_generation_id
+FAILED tests/test_micro_visual_root_cause_fixes.py::test_result_locator_uses_aria_tile_and_download_menu
