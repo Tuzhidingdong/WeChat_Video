@@ -145,9 +145,22 @@ def _install_upload_patches(
         "upload_complete": False,
     })
     monkeypatch.setattr(adapter, "_require_bound_page", lambda binding, sel: binding["page"])
+    restart_calls: list[dict[str, Any]] = []
+    def restart_browser(root, cfg, override):
+        restart_calls.append({"root": root, "config": cfg, "override": override})
+        return {"closed_pids": [], "new_pid": None, "websocket": "ws"}
+    monkeypatch.setattr(adapter, "restart_upload_browser", restart_browser)
     monkeypatch.setattr(
-        adapter, "restart_upload_browser",
-        lambda root, cfg, override: {"closed_pids": [], "new_pid": None, "websocket": "ws"},
+        adapter, "load_flow_config",
+        lambda _root: {"_uploader_config_override": {
+            "edge_profile_dir": "existing-profile",
+            "session_file": "existing-session.json",
+            "reuse_existing_only": True,
+        }},
+    )
+    monkeypatch.setattr(
+        adapter, "_resolve_uploader_session",
+        lambda root, cfg, override: ({"edge_pid": 20220}, "ws://existing-uploader"),
     )
     monkeypatch.setattr(
         adapter, "_select_video_file_once",
@@ -166,6 +179,7 @@ def _install_upload_patches(
         "fill_calls": [],
         "save_clicks": [],
         "verify_calls": [],
+        "restart_calls": restart_calls,
         "pages": [],
         "pw": _FakePlaywright(),
     }
@@ -338,6 +352,7 @@ def test_upload_happy_path_returns_draft_saved_with_matching_verified_draft(
     assert len(rec["expected_pages"]) == 1
     assert getattr(rec["expected_pages"][0], "name", None) == "page-1"
     assert rec["pw"].stopped
+    assert rec["restart_calls"] == []
 
     _assert_no_qa_reports(run_dir)
     _assert_no_qa_writes(rec)
@@ -423,7 +438,7 @@ def test_account_mismatch_fails_closed(tmp_path: Path, monkeypatch) -> None:
     _assert_no_qa_writes(rec)
 
 
-def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
+def test_existing_uploader_identity_failure_stops_before_page_binding_or_upload(
     tmp_path: Path, monkeypatch,
 ) -> None:
     run_dir = _make_run(tmp_path, name="flow-post-restart-identity-failure")
@@ -433,7 +448,7 @@ def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
         lambda *_a, **_k: {"verified": False, "reason": "home_identity_not_confirmed"},
     )
 
-    with pytest.raises(MicroVisualUploadError, match="reconfirmed after browser restart"):
+    with pytest.raises(MicroVisualUploadError, match="not reconfirmed in the existing uploader session"):
         upload_micro_visual_run(tmp_path, run_dir, _evidence())
 
     failed_job = rec["save_job_calls"][-1][1]
@@ -444,6 +459,7 @@ def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
     assert cu._safe_failed_before_upload(failed_job)
     assert rec["pw"].stopped is False
     assert rec["save_clicks"] == []
+    assert rec["restart_calls"] == []
 
 
 def test_failure_before_save_is_persisted_as_retryable_with_snapshot(
