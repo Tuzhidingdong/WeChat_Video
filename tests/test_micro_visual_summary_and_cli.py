@@ -100,6 +100,7 @@ def _make_deps(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     class Capture:
         def __init__(self, job_dir: Path):
             self.job_dir = job_dir
+            self.job_dir.mkdir(parents=True, exist_ok=True)
 
         def install(self):
             calls["capture_installed"] = True
