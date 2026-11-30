@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from wechat_video.article_source import load_article_package, validate_article_summary
+from wechat_video.article_source import ArticleSourceError, load_article_package, validate_article_summary
 from wechat_video.planner_output_schema import (
     PlannerContractError, _CJK_RE, validate_planner_output,
 )
@@ -226,7 +226,7 @@ def test_bat3_adapter_does_not_apply_legacy_quote_presentation_gate(tmp_path: Pa
     assert all(claim["source_excerpt"] in package["markdown"] for claim in summary["claims"])
 
     # BAT 2 retains its original strict legacy summary validation behavior.
-    with pytest.raises(Exception, match="quote is not an exact excerpt"):
+    with pytest.raises(ArticleSourceError, match="quote is not an exact excerpt"):
         validate_article_summary(package, summary)
 
 
