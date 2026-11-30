@@ -273,7 +273,6 @@ def run_literature_micro_visual(
             evidence["article_id"], evidence["source_article_sha256"], title_override
         )
         evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
-        evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
         evidence["selected_title_source"] = "title_candidates:" + str(matching_title.get("title_id") or "")
         evidence["title_candidate_id"] = str(matching_title.get("title_id") or "")
     effective_title, title_source = resolve_draft_title(evidence, candidate["summary"])
