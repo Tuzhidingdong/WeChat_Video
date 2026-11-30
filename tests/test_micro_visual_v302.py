@@ -93,7 +93,8 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     filled: list[tuple[str, str]] = []
 
     monkeypatch.setattr(cu, "_load_config", lambda root: ({
-        "account_name": "成核生长", "title_min_chars": 6, "title_max_chars": 16,
+        "account_name": "成核生长", "account_id": "test-account-id",
+        "title_min_chars": 6, "title_max_chars": 16,
         "description_max_chars": 1000,
         "create_url": "https://channels.weixin.qq.com/platform/post/create",
     }, {}))
@@ -130,6 +131,19 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
         adapter, "restart_upload_browser",
         lambda root, cfg, override: {"closed_pids": [], "new_pid": None, "websocket": "ws"},
     )
+    identity_checks: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        adapter, "verify_uploader_identity",
+        lambda root, config_override=None: (
+            identity_checks.append({"root": root, "config_override": config_override})
+            or {
+                "verified": True,
+                "account_name": "成核生长",
+                "account_id": "test-account-id",
+                "reason": "identity_confirmed_on_platform_home",
+            }
+        ),
+    )
     monkeypatch.setattr(
         adapter, "_select_video_file_once",
         lambda page, sel, path: {"locator_selector": "video_file_input", "matches": 1},
@@ -148,3 +162,5 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     assert filled == [("title_input", TITLE), ("description_input", TITLE)]
     assert set_video_calls == []  # existing uploaded video was reused
     assert result["verified_draft"]["title"] == TITLE
+    assert len(identity_checks) == 1  # identity is reconfirmed after browser lifecycle
+    assert identity_checks[0]["config_override"] is None
