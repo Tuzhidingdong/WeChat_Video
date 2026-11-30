@@ -1,12 +1,12 @@
 """Flow prompt builder for Literature Micro-Visual V3.0.2.
 
-V3.0.2 removes all on-screen text from Flow. The selected summary sentence is
-used only as a We Channels draft title, never as Flow input.
+V3.0.2 removes all on-screen text from Flow. An independently generated, evidence-backed title candidate is
+used only as the WeChat Channels draft title, never as Flow input.
 
 Three products:
 * ``visual_prompt`` / ``final_prompt`` -- English-only visual scene + no-text rules.
 * ``evidence_metadata`` -- internal ledger data, NEVER sent to Flow.
-* ``draft_title`` -- comes from the summary selector, used by the upload adapter.
+* ``draft_title`` -- comes from an evidence-linked title candidate.
 """
 from __future__ import annotations
 
@@ -126,7 +126,6 @@ def build_micro_visual_spec(
     forbidden = [
         str(evidence.get("selected_title") or evidence.get("draft_title") or ""),
         str(evidence.get("article_title") or ""),
-        str(evidence.get("draft_title") or ""),
         str(evidence.get("core_thesis") or ""),
         str(evidence.get("article_id") or ""),
         str(evidence.get("source_article_sha256") or ""),
