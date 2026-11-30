@@ -11,6 +11,7 @@ from wechat_video.micro_visual_flow_result import (
     RESULT_LOCATED, RESULT_NOT_LOCATED, RESULT_TILE_SELECTOR,
     classify_states, locate_generation_result,
 )
+from wechat_video.micro_visual_summary_source import title_key
 from wechat_video.micro_visual_plan import (
     MicroVisualPlanError, build_micro_visual_spec, build_visual_prompt,
 )
@@ -26,10 +27,10 @@ def _evidence(sentence: str, domain: str = "A") -> dict[str, Any]:
     return {
         "article_id": f"ART-{domain}",
         "source_article_sha256": "abc123" * 10,
-        "selected_sentence": sentence,
-        "selected_text_source": "speech_units[3].spoken_text",
-        "selected_sentence_sha256": f"sha-{domain}",
-        "han_characters": len(HAN.findall(sentence)),
+        "selected_title": sentence,
+        "selected_title_source": "title_candidates:T1",
+        "title_candidate_id": "T1",
+        "selected_title_sha256": title_key(f"ART-{domain}", "abc123" * 10, sentence),
         "claim_ids": ["C1", "C2"],
         "source_excerpt_references": [
             {"claim_id": "C1", "source_excerpt": "原文证据句子EXCERPT-A"},
@@ -46,7 +47,7 @@ def _evidence(sentence: str, domain: str = "A") -> dict[str, Any]:
     "颗粒在清液中缓慢漂移并沿边界形成薄膜。",
     "液滴在多孔薄膜表面铺展并形成开放孔道。",
 ])
-def test_flow_prompt_never_contains_the_selected_title(sentence: str) -> None:
+def test_flow_prompt_never_contains_the_selected_title_candidate(sentence: str) -> None:
     spec = build_micro_visual_spec(_evidence(sentence), CONFIG)
     assert sentence not in spec["final_prompt"]
     assert HAN.search(spec["final_prompt"]) is None
@@ -61,7 +62,7 @@ def test_evidence_metadata_never_enters_flow_prompt() -> None:
     ):
         assert leaked not in spec["final_prompt"]
     assert spec["evidence_metadata"]["claim_ids"] == ["C1", "C2"]
-    assert spec["evidence_metadata"]["selected_text_source"] == "speech_units[3].spoken_text"
+    assert spec["evidence_metadata"]["selected_title_source"] == "title_candidates:T1"
 
 
 def test_visual_prompt_is_english_only_and_has_no_display_text() -> None:
