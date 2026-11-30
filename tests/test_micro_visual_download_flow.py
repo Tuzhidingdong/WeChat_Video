@@ -244,6 +244,19 @@ def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) 
     assert (tmp_path / "flow_original_size.mp4").is_file()
 
 
+def test_download_ignores_another_historical_cards_open_menu(tmp_path: Path) -> None:
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4())
+    # A second visible menu belongs to a different historical result card.
+    # The current job must still click Download only in target-menu.
+    page.menus.insert(0, _FakeMenu(page, ["Download"], menu_id="historical-menu"))
+    result = download_generation_result(
+        page, _FakeCapture(tmp_path),
+        {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
+    )
+    assert result["state"] == "DOWNLOAD_SUCCESS"
+    assert page.clicks == ["Download", "720p Original size"]
+
+
 def test_original_size_item_waits_for_async_menu_render(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), reveal_after_waits=2)
     result = download_generation_result(
