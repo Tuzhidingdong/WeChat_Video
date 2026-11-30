@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import re
 
 import pytest
 
@@ -31,6 +32,12 @@ class _FakeElement:
         if self.on_click:
             self.on_click()
 
+    def inner_text(self) -> str:
+        return self.name
+
+    def get_attribute(self, name: str) -> str | None:
+        return self.name if name == "aria-label" else None
+
 
 class _FakeItems:
     def __init__(self, items: list[Any]):
@@ -56,7 +63,11 @@ class _FakeMenu:
         assert role == "menuitem"
         items = []
         for item_name in self.item_names:
-            matches = item_name == name if exact else name in item_name
+            matches = (
+                bool(name.fullmatch(item_name)) if exact else bool(name.search(item_name))
+            ) if isinstance(name, re.Pattern) else (
+                item_name == name if exact else name in item_name
+            )
             if matches:
                 items.append(_FakeElement(
                     self.owner,
@@ -96,7 +107,7 @@ class _FakePage:
         self,
         *,
         mp4: bytes,
-        filename: str = "flow_720p.mp4",
+        filename: str = "flow_original_size.mp4",
         fail: bool = False,
         resolution_items: list[str] | None = None,
         hidden_resolution_menus: int = 0,
@@ -141,11 +152,17 @@ class _FakePage:
                 item
                 for menu in self.menus
                 for item in menu.item_names
-                if (item == name if exact else str(name) in item)
+                if (
+                    (bool(name.fullmatch(item)) if exact else bool(name.search(item)))
+                    if isinstance(name, re.Pattern)
+                    else (item == name if exact else str(name) in item)
+                )
             ]
             names.extend(
                 ["720p Original size"] * self.hidden_resolution_menus
-                if name == "720p Original size" else []
+                if name == "720p Original size" or (
+                    isinstance(name, re.Pattern) and name.fullmatch("720p Original size")
+                ) else []
             )
             return _FakeItems([_FakeElement(self, item) for item in names])
         raise AssertionError(role)
@@ -198,7 +215,7 @@ def _config(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def test_download_requires_720p_after_listener(tmp_path: Path) -> None:
+def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) -> None:
     page = _FakePage(mp4=_mp4())
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
@@ -207,7 +224,7 @@ def test_download_requires_720p_after_listener(tmp_path: Path) -> None:
     assert page.clicks == ["Download", "720p Original size"]
     assert result["state"] == "DOWNLOAD_SUCCESS"
     assert result["sha256"]
-    assert (tmp_path / "flow_720p.mp4").is_file()
+    assert (tmp_path / "flow_original_size.mp4").is_file()
 
 
 def test_720p_menu_item_waits_for_async_menu_render(tmp_path: Path) -> None:
@@ -220,13 +237,43 @@ def test_720p_menu_item_waits_for_async_menu_render(tmp_path: Path) -> None:
     assert page.clicks.count("720p Original size") == 1
 
 
-def test_hidden_stale_720p_items_do_not_create_false_ambiguity(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), hidden_resolution_menus=2)
+def test_new_1k_original_size_label_is_selected_and_reported(tmp_path: Path) -> None:
+    page = _FakePage(
+        mp4=_mp4(),
+        filename="flow_1k.mp4",
+        resolution_items=["1K Original size", "2K Upscaled", "4K Upscaled"],
+        hidden_resolution_menus=2,
+    )
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
     assert result["state"] == "DOWNLOAD_SUCCESS"
-    assert page.clicks.count("720p Original size") == 1
+    assert page.clicks == ["Download", "1K Original size"]
+    assert result["resolution_kind"] == "ORIGINAL_SIZE"
+    assert result["selected_resolution_label"] == "1K Original size"
+    assert result["filename"] == "flow_1k.mp4"
+
+
+
+def test_upscaled_only_menu_fails_closed_without_selecting_upscale(tmp_path: Path) -> None:
+    page = _FakePage(mp4=_mp4(), resolution_items=["2K Upscaled", "4K Upscaled"])
+    with pytest.raises(FlowResultError, match="Original size option did not become visible"):
+        download_generation_result(
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        )
+    assert page.clicks == ["Download"]
+
+
+def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
+    page = _FakePage(
+        mp4=_mp4(),
+        resolution_items=["720p Original size", "1K Original size", "2K Upscaled"],
+    )
+    with pytest.raises(FlowResultError, match="ambiguous visible Original size option"):
+        download_generation_result(
+            page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
+        )
+    assert page.clicks == ["Download"]
 
 
 def test_download_fails_closed_when_720p_item_is_absent(tmp_path: Path) -> None:
