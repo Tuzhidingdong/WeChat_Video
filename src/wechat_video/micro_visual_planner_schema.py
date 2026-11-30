@@ -104,7 +104,7 @@ def validate_micro_visual_planner_output(
         if not _UID_RE.fullmatch(title_id) or title_id in title_ids:
             raise MicroVisualPlannerError(f"title_candidates[{index}].title_id is invalid or duplicated.")
         han_count = sum(1 for ch in title if 0x3400 <= ord(ch) <= 0x4dbf or 0x4e00 <= ord(ch) <= 0x9fff)
-        if not 6 <= han_count <= 16 or any(ch.isspace() for ch in title):
+        if not 6 <= han_count <= 16 or len(title) > 16 or any(ch.isspace() for ch in title):
             raise MicroVisualPlannerError(
                 f"title_candidates[{index}].title must contain 6-16 Chinese Han characters without whitespace."
             )
