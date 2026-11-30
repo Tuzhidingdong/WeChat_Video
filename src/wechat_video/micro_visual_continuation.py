@@ -225,6 +225,7 @@ def continue_micro_visual_run(
         if final_path.is_file():
             downloaded = {"path": str(final_path), "sha256": cu._sha256(final_path)}
         else:
+            result_located = False
             try:
                 session, websocket = ensure_session(root, config)
                 with browser(websocket, config) as controller:
@@ -235,18 +236,39 @@ def continue_micro_visual_run(
                     )
                     if located.get("state") != "RESULT_LOCATED":
                         raise ContinuationError("existing Flow submission result not located")
+                    result_located = True
                     job_dir = prepare_dir(root, config, job_id)
                     capture = capture_cls(controller.page, job_dir)
                     capture.install()
                     downloaded = download(controller.page, capture, located, config)
-            except Exception as exc:  # noqa: BLE001 - submission already spent credits
+            except Exception as exc:  # noqa: BLE001 - never resubmit an existing Generate
+                state = "DOWNLOAD_FAILED" if result_located else "FLOW_SUBMISSION_UNKNOWN"
+                flow_identity = dict(flow_identity or {})
+                flow_identity.update({
+                    "flow_result_state": "RESULT_LOCATED" if result_located else "RESULT_NOT_LOCATED",
+                    "flow_download_state": "DOWNLOAD_FAILED" if result_located else "NOT_ATTEMPTED",
+                    "flow_failure_stage": "DOWNLOAD" if result_located else "FLOW_RESULT",
+                    "workflow_error": str(exc)[:1200],
+                    "flow_platform_error": None,
+                })
+                cu._write_json_atomic(run_dir / "flow_generation_event.json", flow_identity)
                 _append_ledger(root, {
-                    "job_id": job_id, "draft_state": "FLOW_SUBMISSION_UNKNOWN",
+                    "job_id": job_id, "draft_state": state,
                     "flow_submitted": True,
+                    "flow_result_state": flow_identity["flow_result_state"],
+                    "download_state": flow_identity["flow_download_state"],
+                    "failure_stage": flow_identity["flow_failure_stage"],
+                    "flow_generation_event": flow_identity,
                     "error": str(exc),
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                 })
-                return _result("FLOW_SUBMISSION_UNKNOWN", job_id=job_id, reason=str(exc))
+                return _result(
+                    state, job_id=job_id,
+                    flow_result_state=flow_identity["flow_result_state"],
+                    download_state=flow_identity["flow_download_state"],
+                    failure_stage=flow_identity["flow_failure_stage"],
+                    reason=str(exc),
+                )
     else:
         session, websocket = ensure_session(root, config)
         try:
@@ -350,7 +372,16 @@ def continue_micro_visual_run(
     state = DRAFT_SAVED if upload_result.get("state") == DRAFT_SAVED and draft_ok else "FAILED_DRAFT_SAVE"
     if resumed:
         flow_identity = dict(flow_identity or {})
-        flow_identity["flow_generation_status"] = state
+        flow_identity.update({
+            "flow_generation_status": state,
+            "flow_result_state": "RESULT_LOCATED",
+            "flow_download_state": "DOWNLOAD_SUCCESS",
+            "flow_failure_stage": None,
+            "workflow_error": None,
+            "flow_platform_error": None,
+            "downloaded_resolution_kind": downloaded.get("resolution_kind"),
+            "downloaded_resolution_label": downloaded.get("selected_resolution_label"),
+        })
         cu._write_json_atomic(run_dir / "flow_generation_event.json", flow_identity)
     else:
         flow_identity = flow_capture.finalize(state)
@@ -367,7 +398,10 @@ def continue_micro_visual_run(
         "flow_generation_event": flow_identity,
         "flow_prompt_sha256": prompt_sha256(prompt),
         "original_prompt_sha256": prompt_sha256(original_prompt),
+        "downloaded_mp4_path": str(final_mp4),
         "downloaded_mp4_sha256": validation["sha256"],
+        "downloaded_resolution_kind": downloaded.get("resolution_kind"),
+        "downloaded_resolution_label": downloaded.get("selected_resolution_label"),
         "video_validation": validation,
         "draft_title": draft_title,
         "state": state,
