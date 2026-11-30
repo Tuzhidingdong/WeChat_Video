@@ -11,6 +11,7 @@ never imported or called from here.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,181 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _validate_micro_visual_content_contract(
+    package: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    """Validate only the source-backed content consumed by BAT 3.
+
+    BAT 3 selects from claims and speech_units, then derives a fresh visual
+    theme from article.md. Legacy Article Summary beat payloads (quote/image/
+    stat presentation fields) are not inputs to this content-only workflow and
+    must not gate it. The full Article Summary validator remains unchanged for
+    BAT 2 callers.
+    """
+    article = package.get("article")
+    if not isinstance(article, dict):
+        raise article_source.ArticleSourceError("Article package metadata is missing.")
+    article_id = str(article.get("article_id") or "")
+    source_sha = str(package.get("markdown_sha256") or "")
+    if summary.get("schema_version") != 1:
+        raise article_source.ArticleSourceError("summary.json schema_version must be 1.")
+    if str(summary.get("article_id") or "") != article_id:
+        raise article_source.ArticleSourceError("summary.json article_id does not match article.json.")
+    if str(summary.get("source_article_sha256") or "").casefold() != source_sha.casefold():
+        raise article_source.ArticleSourceError("summary.json source_article_sha256 does not match article.md.")
+    if not str(summary.get("summary_title") or "").strip():
+        raise article_source.ArticleSourceError("summary_title is required.")
+    channels_title = str(summary.get("channels_title") or "").strip()
+    if not 6 <= len(channels_title) <= 16:
+        raise article_source.ArticleSourceError("channels_title must contain 6-16 characters.")
+    if not str(summary.get("core_thesis") or "").strip():
+        raise article_source.ArticleSourceError("core_thesis is required.")
+
+    claims = summary.get("claims")
+    if not isinstance(claims, list) or not 1 <= len(claims) <= 12:
+        raise article_source.ArticleSourceError("Content-only summary must contain 1-12 evidence-linked claims.")
+    source_text = article_source._normalize_source_text(str(package.get("markdown") or ""))
+    claim_map: dict[str, dict[str, str]] = {}
+    for index, claim in enumerate(claims):
+        if not isinstance(claim, dict):
+            raise article_source.ArticleSourceError(f"Claim {index} must be an object.")
+        claim_id = str(claim.get("claim_id") or "").strip()
+        statement = str(claim.get("statement") or "").strip()
+        excerpt = str(claim.get("source_excerpt") or "").strip()
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", claim_id)
+            or claim_id in claim_map
+            or not statement
+            or len(excerpt) < 8
+        ):
+            raise article_source.ArticleSourceError(
+                f"Claim {index} needs a safe unique claim_id, statement, and source_excerpt."
+            )
+        if article_source._normalize_source_text(excerpt) not in source_text:
+            raise article_source.ArticleSourceError(
+                f"Claim {claim_id} source_excerpt is not an exact excerpt from article.md."
+            )
+        claim_map[claim_id] = {"statement": statement, "source_excerpt": excerpt}
+
+    thesis_claim_ids = summary.get("thesis_claim_ids")
+    if (
+        not isinstance(thesis_claim_ids, list)
+        or not thesis_claim_ids
+        or not set(str(value) for value in thesis_claim_ids).issubset(claim_map)
+    ):
+        raise article_source.ArticleSourceError(
+            "core_thesis must reference one or more valid thesis_claim_ids."
+        )
+
+    units = summary.get("speech_units")
+    if not isinstance(units, list) or not 5 <= len(units) <= 8:
+        raise article_source.ArticleSourceError(
+            "A content-only summary must contain 5-8 speech_units."
+        )
+    unit_map: dict[str, dict[str, Any]] = {}
+    spoken_parts: list[str] = []
+    for index, unit in enumerate(units):
+        if not isinstance(unit, dict):
+            raise article_source.ArticleSourceError(f"speech_units[{index}] must be an object.")
+        unit_id = str(unit.get("unit_id") or "").strip()
+        spoken = str(unit.get("spoken_text") or "").strip()
+        display = str(unit.get("display_text") or spoken).strip()
+        refs = [str(value) for value in (unit.get("claim_ids") or [])]
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", unit_id)
+            or unit_id in unit_map
+            or not spoken
+            or not display
+        ):
+            raise article_source.ArticleSourceError(
+                f"speech_units[{index}] requires a safe unique unit_id and spoken/display text."
+            )
+        if not refs or not set(refs).issubset(claim_map):
+            raise article_source.ArticleSourceError(
+                f"{unit_id} references missing or empty claim_ids."
+            )
+        try:
+            requested_pause = int(unit.get("pause_after_ms", 500))
+        except (TypeError, ValueError) as exc:
+            raise article_source.ArticleSourceError(
+                f"{unit_id} pause_after_ms must be an integer."
+            ) from exc
+        if isinstance(unit.get("pause_after_ms", 500), bool) or not 0 <= requested_pause <= 1000:
+            raise article_source.ArticleSourceError(
+                f"{unit_id} pause_after_ms must be between 0 and 1000 ms."
+            )
+        visual_ids = unit.get("visual_trigger_ids")
+        if not isinstance(visual_ids, list) or not visual_ids or any(not str(value).strip() for value in visual_ids):
+            raise article_source.ArticleSourceError(
+                f"{unit_id} must include visual_trigger_ids."
+            )
+        unit_map[unit_id] = {
+            "claim_ids": refs,
+            "visual_trigger_ids": [str(value) for value in visual_ids],
+        }
+        spoken_parts.append(spoken)
+
+    spoken_text = "".join(spoken_parts)
+    spoken_cjk = len(re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]", spoken_text))
+    if not 150 <= spoken_cjk <= 360:
+        raise article_source.ArticleSourceError(
+            f"Spoken script has {spoken_cjk} Chinese characters; expected 150-360 for a one-minute cut."
+        )
+    referenced_claims = {
+        claim_id
+        for unit in unit_map.values()
+        for claim_id in unit["claim_ids"]
+    }
+    if set(claim_map) - referenced_claims:
+        raise article_source.ArticleSourceError(
+            "Every evidence claim must be referenced by at least one speech unit."
+        )
+
+    # Retain only beat-to-unit and claim-link integrity. BAT 3 does not consume
+    # BAT 2's quote/image/stat rendering payloads, so those legacy checks stay
+    # in validate_article_summary() and do not run on this content-only path.
+    beats = summary.get("beats")
+    if not isinstance(beats, list) or len(beats) != len(units):
+        raise article_source.ArticleSourceError(
+            "There must be exactly one visual beat for each speech unit."
+        )
+    beat_ids: set[str] = set()
+    mapped_units: set[str] = set()
+    for index, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            raise article_source.ArticleSourceError(f"beats[{index}] must be an object.")
+        beat_id = str(beat.get("beat_id") or "").strip()
+        unit_id = str(beat.get("unit_id") or "").strip()
+        kind = str(beat.get("kind") or "").strip()
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", beat_id)
+            or beat_id in beat_ids
+            or unit_id not in unit_map
+            or unit_id in mapped_units
+            or kind not in article_source.ALLOWED_BEAT_KINDS
+            or not str(beat.get("headline") or "").strip()
+        ):
+            raise article_source.ArticleSourceError(
+                f"beats[{index}] requires a unique beat_id, valid unit mapping, kind, and headline."
+            )
+        if beat_id not in unit_map[unit_id]["visual_trigger_ids"]:
+            raise article_source.ArticleSourceError(
+                f"{unit_id} must reference its matching beat_id in visual_trigger_ids."
+            )
+        refs = [str(value) for value in (beat.get("claim_ids") or unit_map[unit_id]["claim_ids"])]
+        if not refs or not set(refs).issubset(set(unit_map[unit_id]["claim_ids"])):
+            raise article_source.ArticleSourceError(
+                f"{beat_id} has invalid claim_ids for its speech unit."
+            )
+        beat_ids.add(beat_id)
+        mapped_units.add(unit_id)
+    if mapped_units != set(unit_map):
+        raise article_source.ArticleSourceError(
+            "Every speech unit must map to exactly one visual beat."
+        )
+
+
 def validate_content_summary(
     package: dict[str, Any],
     summary: dict[str, Any],
@@ -64,13 +240,13 @@ def validate_content_summary(
     check("source_article_sha256_matches", source_sha.casefold()
           == str(summary.get("source_article_sha256") or "").casefold())
 
-    # Reuse the production content validator (claims/source excerpts/field
-    # completeness). It performs NO audio or video checks.
+    # BAT 3 validates the source-backed content it consumes, not BAT 2's
+    # legacy quote/image/stat beat-rendering contract.
     try:
-        article_source.validate_article_summary(package, summary)
-        check("article_summary_content_contract", True)
+        _validate_micro_visual_content_contract(package, summary)
+        check("micro_visual_content_contract", True)
     except Exception as exc:  # noqa: BLE001 - report as a failed content check
-        check("article_summary_content_contract", False, f"{type(exc).__name__}: {exc}")
+        check("micro_visual_content_contract", False, f"{type(exc).__name__}: {exc}")
 
     claims = summary.get("claims")
     claim_ids = {
