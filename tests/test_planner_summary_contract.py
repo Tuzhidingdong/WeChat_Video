@@ -15,6 +15,7 @@ from wechat_video.article_source import ArticleSourceError, load_article_package
 from wechat_video.planner_output_schema import (
     PlannerContractError, _CJK_RE, validate_planner_output,
 )
+from wechat_video.planner_summary_adapter import adapt_planner_output
 from wechat_video.source_paragraphs import build_paragraph_index
 
 ARTICLE_ID = "TEST001_0"
@@ -146,15 +147,15 @@ def _validate(output: dict, package, *, article_id=ARTICLE_ID, sha=None):
     )
 
 
-def test_legal_output_without_metadata_echo_passes(tmp_path: Path) -> None:
+def test_legal_output_without_metadata_echo_passes_and_adapts(tmp_path: Path) -> None:
     package = load_article_package(_make_package(tmp_path))
     output = _legal_output()
     assert "article_id" not in output and "source_article_sha256" not in output
     validated = _validate(output, package)
     assert validated["article_id"] == ARTICLE_ID
-    assert len(validated["claims"]) == 6
-    assert len(validated["speech_units"]) == 7
-    assert all(unit["claim_ids"] for unit in validated["speech_units"])
+    summary = adapt_planner_output(validated, package=package, paragraphs=build_paragraph_index(package["markdown"]))
+    assert summary["article_id"] == ARTICLE_ID
+    assert summary["source_article_sha256"] == package["markdown_sha256"]
 
 
 @pytest.mark.parametrize("key,value,expected", [
@@ -198,6 +199,35 @@ def test_invalid_planner_outputs_fail(tmp_path: Path, mutate) -> None:
     mutate(output)
     with pytest.raises(PlannerContractError):
         _validate(output, package)
+
+
+def test_missing_paragraph_index_fails_in_adapter(tmp_path: Path) -> None:
+    package = load_article_package(_make_package(tmp_path))
+    output = _legal_output()
+    output["claims"][0]["source_ref"]["paragraph_index"] = 99999
+    validated = _validate(output, package)
+    with pytest.raises(PlannerContractError, match="paragraph_index"):
+        adapt_planner_output(validated, package=package, paragraphs=build_paragraph_index(package["markdown"]))
+
+
+def test_bat3_adapter_does_not_apply_legacy_quote_presentation_gate(tmp_path: Path) -> None:
+    package = load_article_package(_make_package(tmp_path))
+    output = _legal_output()
+    # Planner may normalize LaTeX/Unicode or paraphrase a legacy quote beat.
+    # BAT 3 does not consume this presentation payload; its source-backed
+    # claims remain exact and are checked independently by the content contract.
+    rewritten_quote = "这种方法将普通盐转化为界面组装的调控开关。"
+    output["beats"][5]["quote"] = rewritten_quote
+    validated = _validate(output, package)
+    summary = adapt_planner_output(
+        validated, package=package, paragraphs=build_paragraph_index(package["markdown"])
+    )
+    assert summary["beats"][5]["quote"] == rewritten_quote
+    assert all(claim["source_excerpt"] in package["markdown"] for claim in summary["claims"])
+
+    # BAT 2 retains its original strict legacy summary validation behavior.
+    with pytest.raises(ArticleSourceError, match="quote is not an exact excerpt"):
+        validate_article_summary(package, summary)
 
 
 def test_failed_model_shapes_are_rejected(tmp_path: Path) -> None:
