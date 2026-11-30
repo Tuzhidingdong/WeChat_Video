@@ -60,6 +60,83 @@ def _visible_menu_item_matches(page: Any, name: Any) -> tuple[list[Any], int]:
     return matches, visible_menu_count
 
 
+def _menu_for_trigger(page: Any, trigger: Any) -> tuple[Any, str]:
+    """Resolve only the menu explicitly owned by this More options button.
+
+    Flow renders menus in a portal, so descendant scoping is not reliable.
+    Use the accessibility relationship (aria-controls / aria-labelledby);
+    never fall back to a page-wide visible-menu search.
+    """
+    controls = str(trigger.get_attribute("aria-controls") or "").split()
+    trigger_id = str(trigger.get_attribute("id") or "").strip()
+    labelledby = {trigger_id} if trigger_id else set()
+    if controls:
+        candidates = controls
+    elif trigger_id:
+        candidates = [""]
+    else:
+        raise FlowResultError(
+            DOWNLOAD_FAILED,
+            "More options button has no stable menu accessibility relationship",
+        )
+
+    matches = []
+    if controls:
+        for menu_id in candidates:
+            menu = page.locator(
+                f'[role="menu"][id="{menu_id.replace(chr(34), "")}"]'
+            )
+            if menu.count() == 1 and menu.first.is_visible():
+                matches.append((menu.first, menu_id))
+    else:
+        menus = page.get_by_role("menu")
+        for index in range(int(menus.count())):
+            menu = menus.nth(index)
+            try:
+                if not menu.is_visible():
+                    continue
+                owner_ids = set(str(menu.get_attribute("aria-labelledby") or "").split())
+                if owner_ids & labelledby:
+                    menu_id = str(menu.get_attribute("id") or "").strip()
+                    if menu_id:
+                        matches.append((menu, menu_id))
+            except Exception:
+                continue
+    if len(matches) != 1:
+        raise FlowResultError(
+            DOWNLOAD_FAILED,
+            "could not uniquely bind the opened Flow menu to its More options button; "
+            f"matched_menus={len(matches)}",
+        )
+    return matches[0]
+
+
+def _wait_for_scoped_menu_item(
+    menu: Any, name: Any, *, timeout_ms: int = 8000, label: str | None = None
+) -> Any:
+    """Wait for one exact item inside the menu bound to the selected result card."""
+    deadline = time.monotonic() + max(1, int(timeout_ms)) / 1000.0
+    while True:
+        try:
+            items = menu.get_by_role("menuitem", name=name, exact=True)
+            visible = [
+                items.nth(index) for index in range(int(items.count()))
+                if items.nth(index).is_visible()
+            ]
+        except Exception:
+            visible = []
+        if len(visible) == 1:
+            return visible[0]
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.05)
+    raise FlowResultError(
+        DOWNLOAD_FAILED,
+        f"expected exactly one {label or repr(name)} in the selected card's menu; "
+        f"visible_match_count={len(visible)}",
+    )
+
+
 def _menu_item_diagnostics(page: Any, name: Any) -> dict[str, Any]:
     """Collect menu labels/counts only; never capture prompt or credential data."""
     try:
@@ -185,11 +262,14 @@ def locate_generation_result(
                     last_reason = "More options control hidden"
                     page.wait_for_timeout(2000)
                     continue
-                menu.first.click(timeout=8000)
+                menu_button = menu.first
+                menu_button.click(timeout=8000)
                 try:
-                    _wait_for_unique_visible_menu_item(
-                        page, "Download",
+                    bound_menu, bound_menu_id = _menu_for_trigger(page, menu_button)
+                    _wait_for_scoped_menu_item(
+                        bound_menu, "Download",
                         timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                        label="Download",
                     )
                 except FlowResultError as exc:
                     last_reason = str(exc)
@@ -199,8 +279,9 @@ def locate_generation_result(
                         "tile_selector": GENERIC_TILE_SELECTOR,
                         "tile_index": matched_index,
                         "tile_aria": tile.get_attribute("aria-label"),
+                        "menu_id": bound_menu_id,
                         "download_menu_item": "Download",
-                        "menu_scope": "unique_visible_role_menu",
+                        "menu_scope": "trigger_aria_relationship",
                     }
             except Exception as exc:
                 last_reason = f"tile interaction failed: {exc}"
@@ -209,11 +290,14 @@ def locate_generation_result(
             tile.hover(timeout=8000)
             menu = tile.locator('button[aria-label="More options"]')
             if menu.count() == 1 and menu.first.is_visible():
-                menu.first.click(timeout=8000)
+                menu_button = menu.first
+                menu_button.click(timeout=8000)
                 try:
-                    _wait_for_unique_visible_menu_item(
-                        page, "Download",
+                    bound_menu, bound_menu_id = _menu_for_trigger(page, menu_button)
+                    _wait_for_scoped_menu_item(
+                        bound_menu, "Download",
                         timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                        label="Download",
                     )
                 except FlowResultError as exc:
                     last_reason = str(exc)
@@ -222,8 +306,9 @@ def locate_generation_result(
                         "state": RESULT_LOCATED,
                         "tile_selector": RESULT_TILE_SELECTOR,
                         "tile_label": "Create microscopic video with text",
+                        "menu_id": bound_menu_id,
                         "download_menu_item": "Download",
-                        "menu_scope": "unique_visible_role_menu",
+                        "menu_scope": "trigger_aria_relationship",
                     }
             else:
                 last_reason = "More options control hidden"
@@ -250,16 +335,32 @@ def download_generation_result(
     job_dir: Path = capture.job_dir
     before_files = {p.name for p in job_dir.iterdir() if p.is_file()}
     menu_timeout_ms = int(config.get("download_menu_item_timeout_ms", 8000))
-    item = _wait_for_unique_visible_menu_item(
-        page, "Download", timeout_ms=menu_timeout_ms
+    menu_id = str(located.get("menu_id") or "").strip()
+    if not menu_id:
+        raise FlowResultError(
+            DOWNLOAD_FAILED,
+            "located result is missing its card-bound menu identity; refusing page-wide Download",
+        )
+    bound_menu = page.locator(f'[role="menu"][id="{menu_id.replace(chr(34), "")}"]')
+    if bound_menu.count() != 1 or not bound_menu.first.is_visible():
+        raise FlowResultError(
+            DOWNLOAD_FAILED,
+            "the selected result card's bound Download menu is no longer present",
+        )
+    bound_menu = bound_menu.first
+    item = _wait_for_scoped_menu_item(
+        bound_menu, "Download", timeout_ms=menu_timeout_ms, label="Download"
     )
     item.click(timeout=10000)
 
-    resolution = _wait_for_unique_visible_menu_item(
-        page,
+    # Flow's resolution chooser must remain inside the same menu instance.
+    # If the UI replaces it with an unlinked/global menu, stop instead of
+    # accidentally selecting an option belonging to another historical card.
+    resolution = _wait_for_scoped_menu_item(
+        bound_menu,
         ORIGINAL_SIZE_MENU_ITEM,
         timeout_ms=menu_timeout_ms,
-        diagnostic_label="Original size option",
+        label="Original size option",
     )
     try:
         selected_resolution_label = str(resolution.inner_text()).strip()
