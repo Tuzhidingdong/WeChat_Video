@@ -74,14 +74,11 @@ def build_visual_prompt(config: dict[str, Any]) -> str:
 def build_evidence_metadata(evidence: dict[str, Any]) -> dict[str, Any]:
     keys = (
         "article_id", "source_article_sha256", "claim_ids",
-        "source_excerpt_references", "source_excerpt", "selected_text_source",
-        "selected_sentence", "selected_sentence_sha256", "selected_title_sha256",
-        "draft_title_sha256", "draft_title_source",
+        "source_excerpt_references", "source_excerpt", "title_candidate_id",
+        "selected_title", "selected_title_sha256", "draft_title_sha256",
+        "selected_title_source", "draft_title_source",
     )
-    metadata = {key: evidence.get(key) for key in keys}
-    if not metadata.get("selected_title_sha256"):
-        metadata["selected_title_sha256"] = metadata.get("selected_sentence_sha256")
-    return metadata
+    return {key: evidence.get(key) for key in keys}
 
 
 def compose_final_prompt(visual_prompt: str, config: dict[str, Any]) -> str:
@@ -127,9 +124,9 @@ def build_micro_visual_spec(
     evidence_metadata = build_evidence_metadata(evidence)
 
     forbidden = [
-        str(evidence.get("selected_sentence") or ""),
+        str(evidence.get("selected_title") or evidence.get("draft_title") or ""),
         str(evidence.get("article_title") or ""),
-        str(evidence.get("summary_title") or ""),
+        str(evidence.get("draft_title") or ""),
         str(evidence.get("core_thesis") or ""),
         str(evidence.get("article_id") or ""),
         str(evidence.get("source_article_sha256") or ""),
