@@ -91,7 +91,11 @@ def _deps(tmp: Path) -> dict[str, Any]:
     def download(page: Any, capture: Any, located: dict[str, Any], cfg: Any) -> dict[str, Any]:
         path = tmp / "downloaded.mp4"
         path.write_bytes(b"x" * 200_000)
-        return {"path": str(path), "sha256": "c" * 64}
+        return {
+            "path": str(path), "sha256": "c" * 64,
+            "resolution_kind": "ORIGINAL_SIZE",
+            "selected_resolution_label": "1K Original size",
+        }
 
     def upload(root: Path, run_dir: Path, evidence: dict[str, Any], **_kw: Any) -> dict[str, Any]:
         calls["upload"] = evidence
@@ -159,7 +163,51 @@ def test_submitted_without_video_resumes_download_without_new_generate(
     deps["submit"] = lambda *_a, **_k: pytest.fail("Generate must not be submitted twice")
     result = cont.continue_micro_visual_run(tmp_path, JOB, deps=deps)
     assert result["state"] == "DRAFT_SAVED"
+    assert result["downloaded_resolution_kind"] == "ORIGINAL_SIZE"
+    assert result["downloaded_resolution_label"] == "1K Original size"
     assert (d / "final.mp4").is_file()
+    event = json.loads((d / "flow_generation_event.json").read_text(encoding="utf-8"))
+    assert event["flow_download_state"] == "DOWNLOAD_SUCCESS"
+    assert event["downloaded_resolution_label"] == "1K Original size"
+
+
+def test_resumed_download_failure_is_not_misclassified_as_submission_unknown(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _job(tmp_path)
+    event = {
+        "job_id": JOB, "run_id": "mv-frozen",
+        "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
+        "flow_submission_timestamp": "2026-11-28T22:00:00",
+        "flow_model": "Omni Flash 1.2", "flow_duration": 15,
+        "flow_generation_status": "FAILED",
+    }
+    (d / "flow_generation_event.json").write_text(json.dumps(event), encoding="utf-8")
+    monkeypatch.setattr(cont, "load_flow_config", lambda _r: {
+        "model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16",
+        "resolution": "720p", "output_count": 1, "result_locate_timeout_seconds": 10,
+    })
+    deps = _deps(tmp_path)
+    deps["submit"] = lambda *_a, **_k: pytest.fail("Generate must not be submitted twice")
+    deps["download_result"] = lambda *_a, **_k: (_ for _ in ()).throw(
+        RuntimeError("Original size option absent")
+    )
+    result = cont.continue_micro_visual_run(tmp_path, JOB, deps=deps)
+    assert result["state"] == "DOWNLOAD_FAILED"
+    assert result["flow_result_state"] == "RESULT_LOCATED"
+    assert result["download_state"] == "DOWNLOAD_FAILED"
+    assert result["failure_stage"] == "DOWNLOAD"
+    assert "upload" not in deps["_calls"]
+    updated_event = json.loads(
+        (d / "flow_generation_event.json").read_text(encoding="utf-8")
+    )
+    assert updated_event["flow_result_state"] == "RESULT_LOCATED"
+    assert updated_event["flow_download_state"] == "DOWNLOAD_FAILED"
+    ledger = [
+        json.loads(line) for line in
+        (tmp_path / cont.LEDGER_PATH).read_text(encoding="utf-8").splitlines()
+    ]
+    assert ledger[-1]["draft_state"] == "DOWNLOAD_FAILED"
+    assert ledger[-1]["failure_stage"] == "DOWNLOAD"
 
 
 def test_happy_path_reaches_draft_saved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
