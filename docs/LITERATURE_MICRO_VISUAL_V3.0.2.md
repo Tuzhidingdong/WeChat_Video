@@ -15,21 +15,55 @@
 
 ## 1. 产品目标
 
-Google Flow 只生成：
-1. 一个连续、无文字的微观摄影画面；
-2. 纯器乐背景音乐。
+第三个 BAT 生成一个 15 秒、9:16 的连续微观视觉短片：
+1. 一个有科研依据的微观场景；
+2. 纯器乐背景音乐；
+3. 视频号草稿标题字段中的一条独立中文标题。
 
-从已通过原有内容 QA 的 Article Summary 中选出的**唯一一句中文**，不再进入 Flow，而是填写到**视频号草稿的实际视频标题字段**。
+视频无配音、无旁白、无对白、无歌词、无字幕、无画面文字。
 
-新数据流：
+BAT 3 不生成一分钟讲解稿，也不生成口播分段、字幕文本、配音停顿或阅读视频时间轴。
 
-```
-Article Summary -> Sentence Selection -> Flow (no text) -> Draft title -> Save draft -> Readback
-```
+新的数据流：
 
-视频中不显示任何文字。标题只出现在视频号草稿的标题字段中。
+\`\`\`
+最新科研文章
+    ↓
+科学事实与原文证据（claims + source_excerpt）
+    ↓
+独立标题候选（title_candidates）
+    ↓
+视觉主题提取（一个连续可表现的科学现象）
+    ↓
+英文 Flow 提示词（无文字 + 纯器乐）
+    ↓
+Flow 生成 15 秒视频
+    ↓
+下载视频 + 写入独立草稿标题 + 保存 + 回读验证
+\`\`\`
 
----
+科学事实和来源证据用于科研内容分析与视觉主题提取；标题候选只用于视频号草稿标题，不传入 Flow。
+
+### 1.1 科研内容输入
+
+BAT 3 使用专用的 evidence-only Planner 契约：
+- claims：有原文段落定位的科学事实；
+- core_thesis / thesis_claim_ids：核心发现及其证据关联；
+- title_candidates：6–16 字的独立中文草稿标题候选及其 claim 关联。
+
+程序从 source_ref.paragraph_index 自动提取精确 source_excerpt，并校验文章 ID、文章 SHA、claim 关联和标题候选。不得生成或要求 speech_units、spoken_text、display_text、pause_after_ms、beats 或任何一分钟口播字数范围。
+
+### 1.2 视频目标
+
+- 时长：15 秒。
+- 画幅：9:16 竖屏。
+- 分辨率：按配置与账号可用选项执行。
+- 一个连续微观场景。
+- 无任何画面文字。
+- 纯器乐背景音乐。
+- 无人声、无配音、无旁白、无对白、无歌词。
+
+Flow 不接收中文标题、科学结论、claims、source excerpts 或文章元数据；只接收经过证据支持的英文视觉场景描述和固定生成约束。
 
 ## 2. 与 V3.0.1 的差异
 
@@ -84,20 +118,20 @@ Prompt 必须包含（英文等价表述）：
 
 ---
 
-## 4. 句子选择（draft_title）
+## 4. 独立标题候选（draft_title）
 
-选择器从合格 Article Summary 中选出一条完整原句，仅作为 draft_title：
-- 必须与摘要原句一致；
-- 保留 claim_ids 与 source_excerpt 证据关联；
-- 优先简短、独立、易理解；
-- 不拼接相邻句子；
-- 不改写、扩写、润色、截断；
-- 不追加尺寸、机理、性能或结论；
-- 不适合标题时跳过，不编造。
+标题候选由 BAT 3 的科研内容 Planner 直接生成，不从口播稿、speech_units 或摘要讲解段落中提取。
 
-选中句不得传入 Flow。
+每个候选必须：
+- 为 6–16 个字符；
+- 简洁准确，表达一项真实科研发现或可观察现象；
+- 关联一个或多个已有 claim；
+- 能通过 claim → source_excerpt 回溯到文章证据；
+- 不改写、不拼接、不截断、不添加原文没有的数字、机理或结论。
 
----
+选择器在合格候选中选择一个标题，并记录 title_candidate_id、claim_ids、source_excerpt_references 和标题 SHA。配置的 draft_title_override 必须与某个已验证候选逐字一致，否则跳过，不允许绕过证据链。
+
+标题仅写入视频号草稿标题字段，不发送给 Flow，不显示在视频画面中。
 
 ## 5. 草稿标题字段
 
@@ -117,7 +151,7 @@ Prompt 必须包含（英文等价表述）：
 
 `runtime/micro_visual_jobs.jsonl` 为 append-only 独立台账，记录：
 - article_id、source_article_sha256；
-- draft_title、draft_title_sha256、selected_text_source；
+- draft_title、draft_title_sha256、title_candidate_id、title source；
 - claim_ids、source_excerpt（仅内部）；
 - flow_model、参数、flow_prompt_sha256、prompt_builder_sha256；
 - downloaded_mp4_path / sha256；
@@ -136,4 +170,4 @@ Prompt 必须包含（英文等价表述）：
 
 ## 8. 冻结声明
 
-本规格保留 V3.0/V3.0.1 的质量与安全边界，但取消 Flow 画面文字职责。任何新版本必须显式记录原因与测试依据。
+本规格保留证据溯源、视觉主题真实性、Flow 无文字约束、单次可信生成及草稿回读安全边界；明确不包含配音稿、TTS、字幕或口播字数门槛。任何新版本必须显式记录原因与验收依据。
