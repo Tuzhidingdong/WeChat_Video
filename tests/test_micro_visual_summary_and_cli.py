@@ -183,7 +183,7 @@ def _make_deps(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
             "Create one 15 second 9:16 microscopic shot. No visible text. "
             "Resolution: 720p. Instrumental music only. No human voice."
         ),
-        "verify_identity": lambda *_args, **_kwargs: {"verified": True, "account_name": "成核生长"},
+        "verify_identity": lambda *_args, **_kwargs: {"verified": True, "account_name": "成核生长", "account_id": "test-account-id"},
         "ensure_session": lambda *_args, **_kwargs: ({}, "ws://flow.invalid"),
         "browser": lambda *_args, **_kwargs: Browser(),
         "flow_capture": flow_capture,
@@ -257,13 +257,13 @@ def test_bat3_flow_prompt_uses_no_scientific_title_or_narration(tmp_path: Path) 
     assert DRAFT_TITLE not in prompt
     assert CORE_THESIS not in prompt
     assert "Instrumental music only" in prompt
-    assert "No human voice" in prompt
+    assert "no human voice" in prompt.casefold()
 
 
 def test_pipeline_saves_one_draft_from_independent_title_candidate(tmp_path: Path) -> None:
     _write_summary_run(tmp_path)
     deps, calls = _make_deps(tmp_path)
-    result = run_literature_micro_visual(tmp_path, deps=deps)
+    result = run_literature_micro_visual(tmp_path, deps=deps, run_id="run-001")
 
     assert result["state"] == DRAFT_SAVED
     assert result["automatic_publication"] is False
@@ -281,7 +281,7 @@ def test_configured_title_must_match_a_source_linked_candidate(tmp_path: Path) -
     _write_summary_run(tmp_path)
     deps, calls = _make_deps(tmp_path)
     deps["load_config"] = lambda _root: {**FLOW_CONFIG, "draft_title_override": TITLE_A}
-    result = run_literature_micro_visual(tmp_path, deps=deps)
+    result = run_literature_micro_visual(tmp_path, deps=deps, run_id="run-001")
 
     assert result["state"] == DRAFT_SAVED
     assert result["draft_title"] == TITLE_A
