@@ -120,14 +120,10 @@ def continue_micro_visual_run(
         raise ContinuationError("draft title mismatch")
     if not 6 <= len(original_draft_title) <= 16:
         raise ContinuationError("frozen draft title is outside the 6-16 character Channels title range")
-    # The job title is frozen before Flow submission. Never re-select it from a
-    # narration/script summary during continuation. Older jobs may only carry
-    # selected_sentence fields, so read them as metadata fallback, not as a script.
-    selected_title = str(
-        source_evidence.get("selected_title")
-        or source_evidence.get("selected_sentence")
-        or original_draft_title
-    ).strip()
+    # The job title is frozen in the plan before Flow submission. For legacy
+    # jobs, the already-resolved draft_title remains authoritative; never re-read
+    # an old narration/summary sentence to choose a different title.
+    selected_title = str(source_evidence.get("selected_title") or original_draft_title).strip()
     if selected_title != original_draft_title:
         raise ContinuationError("frozen selected title does not match the job draft title")
     title_source = str(
