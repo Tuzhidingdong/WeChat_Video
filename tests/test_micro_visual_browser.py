@@ -90,7 +90,7 @@ def test_flow_existing_session_is_attached_without_launching_edge(
     assert len(calls) == 1
     assert calls[0]["profile"] == profile
     assert calls[0]["session_path"] == session_path
-    assert minimized == [23748]
+    assert minimized == []  # reuse-only must not manipulate the user's existing window
 
 
 def test_flow_missing_existing_session_fails_without_opening_edge(
