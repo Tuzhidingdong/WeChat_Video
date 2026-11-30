@@ -1,0 +1,93 @@
+EDGE_PROCESS_COUNT=80
+EDGE pid=548 port=None created=2026-11-30T10:04:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=1776 port=None created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=2052 port=5363 created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=2352 port=None created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=3728 port=None created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=5100 port=None created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=5104 port=None created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=6960 port=None created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=8108 port=None created=2026-11-29T09:36:13 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=9448 port=None created=2026-11-30T15:34:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=9608 port=8811 created=2026-11-30T10:05:20 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=9924 port=9817 created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=10908 port=8523 created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=13728 port=8523 created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=14208 port=None created=2026-11-28T15:00:43 profile=C:\Users\Administrator\AppData\Local\Microsoft\Edge\User
+EDGE pid=14476 port=None created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=14708 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=14972 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=15160 port=None created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=15492 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=15740 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=15748 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=15784 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=16004 port=None created=2026-11-28T14:54:42 profile=C:\Users\Administrator\AppData\Local\Google\DriveFS\webview2_user_data\1795848882441977\EBWebView
+EDGE pid=16912 port=None created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=17088 port=None created=2026-11-29T09:36:13 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=17212 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=17400 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=17420 port=None created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=17432 port=None created=2026-11-29T09:36:22 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=17544 port=9817 created=2026-11-30T15:34:24 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=17796 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=17848 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=18004 port=None created=2026-11-29T09:36:14 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=18324 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=18356 port=None created=2026-11-28T14:54:46 profile=C:\Users\Administrator\AppData\Local\GameViewer\webviewcache\EBWebView
+EDGE pid=18420 port=None created=2026-11-30T10:04:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=18760 port=None created=2026-11-29T09:36:13 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=19824 port=5363 created=2026-11-30T10:30:36 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=19844 port=None created=2026-11-30T10:06:03 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=19972 port=8523 created=2026-11-29T20:01:36 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=20020 port=2775 created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=20220 port=8523 created=2026-11-29T17:12:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=20616 port=None created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=20668 port=None created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=21332 port=5363 created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=21872 port=None created=2026-11-29T09:36:22 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=22060 port=None created=2026-11-29T09:36:13 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=22604 port=None created=2026-11-29T09:36:13 profile=C:\Users\Administrator\AppData\LocalLow\webviewdata\2\EBWebView
+EDGE pid=22664 port=None created=2026-11-29T17:13:13 profile=E:\Agent\WeChat\Video\runtime\edge-profile
+EDGE pid=23000 port=8811 created=2026-11-30T10:05:20 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=23748 port=8811 created=2026-11-30T10:04:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=23952 port=None created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=23980 port=None created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=24300 port=2775 created=2026-11-30T11:05:40 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=24880 port=9817 created=2026-11-30T15:33:19 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+EDGE pid=24960 port=None created=2026-11-30T09:46:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+EDGE pid=25140 port=None created=2026-11-30T10:05:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=25152 port=None created=2026-11-30T10:04:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=25376 port=None created=2026-11-30T10:06:03 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=25828 port=8811 created=2026-11-30T10:05:35 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=26572 port=2775 created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=26716 port=None created=2026-11-30T10:55:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=26888 port=None created=2026-11-30T10:04:00 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+EDGE pid=27360 port=None created=2026-11-30T10:56:43 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+EDGE pid=27604 port=None created=2026-11-30T09:47:55 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\edge-profile
+
+=== CDP ENDPOINTS (loopback) ===
+CDP port=5363 pid=2052 browser=Edg/158.0.4370.45 ws=ws://127.0.0.1:5363/devtools/browser/18a715c0-24b2-4f6b-b8cc
+CDP port=8811 pid=9608 browser=Edg/158.0.4370.45 ws=ws://127.0.0.1:8811/devtools/browser/465a5549-5f9a-4788-a420
+CDP port=9817 pid=9924 browser=Edg/158.0.4370.45 ws=ws://127.0.0.1:9817/devtools/browser/5213803d-f809-4fb4-abce
+CDP port=8523 pid=10908 browser=Edg/158.0.4370.45 ws=ws://127.0.0.1:8523/devtools/browser/2f1673b7-f6de-45ee-8a13
+CDP port=2775 pid=20020 browser=Edg/158.0.4370.45 ws=ws://127.0.0.1:2775/devtools/browser/f180ddcb-d9c5-4a78-8a8a
+
+=== SESSION FILES (candidate profiles) ===
+SESSION C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Session.json pid=23748 port=8811 created=1796004240.2290704 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+SESSION C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge_session.json pid=20020 port=2775 created=1796007343.1039293 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\runtime\edge-profile
+SESSION C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\browser\Edge_Flow_Session.json MISSING
+SESSION C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge_session.json pid=9924 port=9817 created=1796023999.756708 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr12-bat3-no-narration-run-20261130\runtime\edge-profile
+
+=== ACTIVE PAGES PER CDP (read-only) ===
+TAB port=2775 ctx=0 i=0 url=https://channels.weixin.qq.com/platform title=视频号助手
+TAB port=5363 ctx=0 i=0 url=https://channels.weixin.qq.com/platform title=视频号助手
+TAB port=8523 ctx=0 i=0 url=https://channels.weixin.qq.com/platform/post/create title=视频号助手
+TAB port=8523 ctx=0 i=1 url=https://channels.weixin.qq.com/login.html title=视频号助手
+TAB port=8811 ctx=0 i=0 url=https://flow.google.com/?pli=1 title=Google Flow – AI creative studio for video, images and custom tools
+TAB port=9817 ctx=0 i=0 url=https://channels.weixin.qq.com/login.html title=视频号助手
+
+=== PROXY ===
+PROXY pid=5256 exe=D:\shaoshupai\sspnet\sspnet.exe
+PROXY pid=6116 exe=D:\shaoshupai\sspnet\sspnetHelperService.exe
+PROXY pid=24200 exe=D:\shaoshupai\sspnet\sspnetCore.exe

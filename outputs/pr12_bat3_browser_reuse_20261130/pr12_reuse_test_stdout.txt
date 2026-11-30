@@ -1,0 +1,778 @@
+........................................................................ [ 46%]
+..................................F.F.....F..............F..FFF.FFF..... [ 92%]
+...........                                                              [100%]
+================================== FAILURES ===================================
+_ test_flow_controller_reports_missing_new_project_action_without_generating __
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_flow_controller_reports_m0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000152A9B7F500>
+
+    def test_flow_controller_reports_missing_new_project_action_without_generating(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        page = _FlowHomePage(expose_new_project=False)
+        context = _Context(page)
+        monkeypatch.setattr(flow.cu, "_connect_playwright", lambda _ws: (_Playwright(), object(), context))
+    
+>       with pytest.raises(flow.MicroVisualBrowserError, match="no unique visible"):
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'no unique visible'
+E         Actual message: "Flow project-list controls did not become ready before timeout; url=https://flow.google.com/; visible_text_entries=[{'tag': 'button', 'aria_label': 'New project'}]"
+
+tests\test_micro_visual_browser.py:324: AssertionError
+_________________ test_metadata_never_fabricates_extra_fields _________________
+
+    def test_metadata_never_fabricates_extra_fields() -> None:
+        metadata = build_micro_visual_metadata(_evidence(), "flow-run-1", _config())
+>       assert set(metadata) == {
+            "schema_version",
+            "content_type",
+            "job_id",
+            "account_name",
+            "title",
+            "draft_title",
+            "description",
+            "source_article_id",
+            "source_article_sha256",
+            "selected_sentence_sha256",
+            "selected_title_sha256",
+            "extended_link_required",
+            "extended_link",
+            "automatic_publication",
+        }
+E       AssertionError: assert {'account_nam...ed_link', ...} == {'account_nam...ed_link', ...}
+E         
+E         Extra items in the right set:
+E         'selected_sentence_sha256'
+E         Use -v to get more diff
+
+tests\test_micro_visual_upload_adapter.py:286: AssertionError
+___ test_upload_happy_path_returns_draft_saved_with_matching_verified_draft ___
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_upload_happy_path_returns0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015291E094C0>
+
+    def test_upload_happy_path_returns_draft_saved_with_matching_verified_draft(
+        tmp_path: Path, monkeypatch
+    ) -> None:
+        run_dir = _make_run(tmp_path)
+        rec = _install_upload_patches(monkeypatch)
+        evidence = _evidence()
+    
+>       result = upload_micro_visual_run(tmp_path, run_dir, evidence)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_micro_visual_upload_adapter.py:401: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+project_root = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_upload_happy_path_returns0')
+run_dir = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_upload_happy_path_returns0/outputs/flow-run-1')
+evidence = {'channels_title': '�ɺ��ٽ�뾶֮��', 'summary_title': '�ٽ�뾶�����ɺ�', 'article_title': '���˳ߴ��������', 'core_thesis': '�ٽ�뾶�ɽ����������������ľ���������', ...}
+source_run_id = None, reuse_existing_page = True, restart_browser = False
+
+    def upload_micro_visual_run(
+        project_root: Path,
+        run_dir: Path,
+        evidence: dict[str, Any],
+        *,
+        source_run_id: str | None = None,
+        reuse_existing_page: bool = True,
+        restart_browser: bool = False,
+    ) -> dict[str, Any]:
+        """Save a validated Flow MP4 as a draft and read it back exactly once."""
+        root = project_root.resolve()
+        run_dir = run_dir.resolve()
+        if not run_dir.is_relative_to((root / "outputs").resolve()):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "upload source must be under project outputs/"
+            )
+        final_mp4 = run_dir / "final.mp4"
+        if not final_mp4.is_file() or final_mp4.stat().st_size < 100_000:
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "final.mp4 is missing or unexpectedly small"
+            )
+        job_id = run_dir.name
+        config, selectors = cu._load_config(root)
+        metadata = build_micro_visual_metadata(evidence, job_id, config)
+        if metadata.get("account_name") != config.get("account_name"):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "draft account does not match configuration"
+            )
+    
+        identity_key = source_run_id or job_id
+        upload_job_id, attempt = cu._resolve_upload_job_identity(root, config, identity_key)
+        job_path = cu._job_path(root, config, upload_job_id)
+        job: dict[str, Any] = {
+            "schema_version": 1,
+            "job_id": upload_job_id,
+            "upload_attempt": attempt,
+            "source_run_id": identity_key,
+            "logical_job_id": job_id,
+            "content_type": "micro_visual",
+            "state": "CREATED",
+            "title": metadata["title"],
+            "description": metadata["description"],
+            "video_path": str(final_mp4),
+            "video_sha256": cu._sha256(final_mp4),
+            "authorization_basis": "standing_user_instruction_draft_only",
+            "qa_status": "NOT_APPLICABLE_FLOW_ORIGINAL",
+            "automatic_publication": False,
+            "save_click_count": 0,
+            "verified_draft": None,
+            "extended_link_required": False,
+            "extended_link_persistence": {"state": "NOT_REQUIRED", "readback_verified": True},
+        }
+        cu._save_job(job_path, job)
+        metadata_path = run_dir / "channels_draft.json"
+        uploader_override = None
+        lifecycle = None
+        try:
+            cu._write_json_atomic(metadata_path, metadata)
+            flow_config = load_flow_config(root)
+            uploader_override = flow_config.get("_uploader_config_override")
+            if not isinstance(uploader_override, dict):
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                    "existing uploader browser session is not configured; refusing a new Edge window",
+                )
+            if restart_browser:
+                lifecycle = restart_upload_browser(root, config, uploader_override)
+    
+            # Reconfirm identity in the same existing browser session. The normal
+            # BAT 3 path never restarts or replaces the user's authenticated Edge.
+            post_restart_identity = verify_uploader_identity(
+                root, config_override=uploader_override
+            )
+            if not post_restart_identity.get("verified"):
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                    "Channels account identity was not reconfirmed in the existing uploader session: "
+                    + str(post_restart_identity.get("reason") or "unknown reason"),
+                )
+    
+            websocket_url = (lifecycle or {}).get("websocket")
+            if not websocket_url:
+                _session, websocket_url = _resolve_uploader_session(
+                    root, config, uploader_override
+                )
+            playwright, browser, context = cu._connect_playwright(websocket_url)
+        except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
+            _persist_upload_failure(job, job_path, exc)
+            if isinstance(exc, MicroVisualUploadError):
+                raise
+            raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+    
+        try:
+            lifecycle_restarted = bool((lifecycle or {}).get("closed_pids"))
+            binding = _bind_upload_page(
+                context,
+                source_run_id=identity_key,
+                upload_job_id=upload_job_id,
+                draft_title=metadata["title"],
+                lifecycle_restarted=lifecycle_restarted,
+                reuse_existing_page=reuse_existing_page,
+                config=config,
+                selectors=selectors,
+            )
+            create_page = binding["page"]  # never re-enumerated below this point
+            video_reused = binding["origin"] == "reused_uploaded_create_page"
+            job["target_page_binding"] = {
+                key: value for key, value in binding.items() if key != "page"
+            }
+            draft_page = _find_existing_draft_page(context) if (reuse_existing_page and not lifecycle_restarted) else None
+            if draft_page is None:
+                draft_page = context.new_page()
+                cu._open_draft_list_view(draft_page, config, selectors)
+            before = cu._draft_snapshot(draft_page, selectors)
+            job["pre_upload_snapshot"] = before
+            job["pre_upload_snapshot_captured_at"] = cu._now()
+            job["draft_list_url"] = before.get("url")
+            if cu._matching_draft_entries(before, metadata["title"], selectors):
+                job["state"] = "BLOCKED_DUPLICATE_TITLE"
+                cu._save_job(job_path, job)
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER, "a draft with the same title already exists"
+                )
+            job["state"] = "PREPARED"
+            job["upload_stage"] = "PREPARED"
+            cu._save_job(job_path, job)
+            target_page = _require_bound_page(binding, selectors)
+            job["upload_stage"] = "FORM_PREPARATION"
+            _wait_for_form_ready(target_page, selectors)
+            cu._fill_field(target_page, selectors, "title_input", metadata["title"])
+            if metadata["description"]:
+                cu._fill_field(target_page, selectors, "description_input", metadata["description"])
+            file_selection = None
+            if not video_reused:
+                job["upload_started_at"] = cu._now()
+                job["upload_stage"] = "VIDEO_SELECTION"
+                cu._save_job(job_path, job)
+                file_selection = _select_video_file_once(target_page, selectors, str(final_mp4))
+            job["file_selection"] = file_selection
+            job["upload_stage"] = "WAITING_FOR_VIDEO_READY"
+            cu._save_job(job_path, job)
+            cu._wait_upload_ready(
+                target_page, selectors,
+                timeout_seconds=int(config.get("upload_timeout_seconds", 1800)),
+            )
+            binding["upload_complete"] = True
+            # DOM re-renders invalidate Locators, not the bound Page. Never re-select
+            # a Page here; just resolve a fresh Locator within the same Page.
+            target_page = _require_bound_page(binding, selectors)
+            job["state"] = "UPLOADING"
+            job["upload_stage"] = "SAVE_READINESS"
+            cu._save_job(job_path, job)
+            _assert_save_button_ready(target_page, selectors, metadata["title"])
+            cu._click_draft_save_by_browser_mouse_once(
+                target_page, selectors, job, job_path, expected_page=target_page
+            )
+            after, verified, history, elapsed = cu._verify_new_draft_after_save(
+                draft_page,
+                config,
+                selectors,
+                title=metadata["title"],
+                before_snapshot=before,
+                description=metadata["description"],
+            )
+            if len(verified) == 1 and metadata["title"] not in verified[0]:
+                verified = []
+            cu._finalize_draft_verification(
+                job,
+                job_path,
+                after=after,
+                verified=verified,
+                verification_history=history,
+                title=metadata["title"],
+            )
+            state = str(job.get("state") or "")
+            draft = job.get("verified_draft")
+            if (
+                state != DRAFT_SAVED
+                or not isinstance(draft, dict)
+                or str(draft.get("title") or "") != metadata["title"]
+                or not str(draft.get("row_text") or "").strip()
+                or metadata["title"] not in str(draft.get("row_text") or "")
+            ):
+>               raise MicroVisualUploadError(
+                    FAILED_DRAFT_SAVE, f"draft not confirmed for this job: state={state}"
+                )
+E               wechat_video.micro_visual_upload_adapter.MicroVisualUploadError: draft not confirmed for this job: state=DRAFT_SAVED
+
+src\wechat_video\micro_visual_upload_adapter.py:723: MicroVisualUploadError
+_________ test_adapter_never_writes_qa_reports_on_success_or_failure __________
+
+tmp_path = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_adapter_never_writes_qa_r0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015291DE7F80>
+
+    def test_adapter_never_writes_qa_reports_on_success_or_failure(
+        tmp_path: Path, monkeypatch
+    ) -> None:
+        success_dir = _make_run(tmp_path, name="flow-no-qa-ok")
+        success_rec = _install_upload_patches(monkeypatch)
+>       assert upload_micro_visual_run(tmp_path, success_dir, _evidence())["state"] == adapter.DRAFT_SAVED
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_micro_visual_upload_adapter.py:692: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+project_root = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_adapter_never_writes_qa_r0')
+run_dir = WindowsPath('C:/Users/Administrator/AppData/Local/Temp/pytest-of-Wangchunli/pytest-632/test_adapter_never_writes_qa_r0/outputs/flow-no-qa-ok')
+evidence = {'channels_title': '�ɺ��ٽ�뾶֮��', 'summary_title': '�ٽ�뾶�����ɺ�', 'article_title': '���˳ߴ��������', 'core_thesis': '�ٽ�뾶�ɽ����������������ľ���������', ...}
+source_run_id = None, reuse_existing_page = True, restart_browser = False
+
+    def upload_micro_visual_run(
+        project_root: Path,
+        run_dir: Path,
+        evidence: dict[str, Any],
+        *,
+        source_run_id: str | None = None,
+        reuse_existing_page: bool = True,
+        restart_browser: bool = False,
+    ) -> dict[str, Any]:
+        """Save a validated Flow MP4 as a draft and read it back exactly once."""
+        root = project_root.resolve()
+        run_dir = run_dir.resolve()
+        if not run_dir.is_relative_to((root / "outputs").resolve()):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "upload source must be under project outputs/"
+            )
+        final_mp4 = run_dir / "final.mp4"
+        if not final_mp4.is_file() or final_mp4.stat().st_size < 100_000:
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "final.mp4 is missing or unexpectedly small"
+            )
+        job_id = run_dir.name
+        config, selectors = cu._load_config(root)
+        metadata = build_micro_visual_metadata(evidence, job_id, config)
+        if metadata.get("account_name") != config.get("account_name"):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, "draft account does not match configuration"
+            )
+    
+        identity_key = source_run_id or job_id
+        upload_job_id, attempt = cu._resolve_upload_job_identity(root, config, identity_key)
+        job_path = cu._job_path(root, config, upload_job_id)
+        job: dict[str, Any] = {
+            "schema_version": 1,
+            "job_id": upload_job_id,
+            "upload_attempt": attempt,
+            "source_run_id": identity_key,
+            "logical_job_id": job_id,
+            "content_type": "micro_visual",
+            "state": "CREATED",
+            "title": metadata["title"],
+            "description": metadata["description"],
+            "video_path": str(final_mp4),
+            "video_sha256": cu._sha256(final_mp4),
+            "authorization_basis": "standing_user_instruction_draft_only",
+            "qa_status": "NOT_APPLICABLE_FLOW_ORIGINAL",
+            "automatic_publication": False,
+            "save_click_count": 0,
+            "verified_draft": None,
+            "extended_link_required": False,
+            "extended_link_persistence": {"state": "NOT_REQUIRED", "readback_verified": True},
+        }
+        cu._save_job(job_path, job)
+        metadata_path = run_dir / "channels_draft.json"
+        uploader_override = None
+        lifecycle = None
+        try:
+            cu._write_json_atomic(metadata_path, metadata)
+            flow_config = load_flow_config(root)
+            uploader_override = flow_config.get("_uploader_config_override")
+            if not isinstance(uploader_override, dict):
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                    "existing uploader browser session is not configured; refusing a new Edge window",
+                )
+            if restart_browser:
+                lifecycle = restart_upload_browser(root, config, uploader_override)
+    
+            # Reconfirm identity in the same existing browser session. The normal
+            # BAT 3 path never restarts or replaces the user's authenticated Edge.
+            post_restart_identity = verify_uploader_identity(
+                root, config_override=uploader_override
+            )
+            if not post_restart_identity.get("verified"):
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                    "Channels account identity was not reconfirmed in the existing uploader session: "
+                    + str(post_restart_identity.get("reason") or "unknown reason"),
+                )
+    
+            websocket_url = (lifecycle or {}).get("websocket")
+            if not websocket_url:
+                _session, websocket_url = _resolve_uploader_session(
+                    root, config, uploader_override
+                )
+            playwright, browser, context = cu._connect_playwright(websocket_url)
+        except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
+            _persist_upload_failure(job, job_path, exc)
+            if isinstance(exc, MicroVisualUploadError):
+                raise
+            raise MicroVisualUploadError(FAILED_DRAFT_SAVE, str(exc)) from exc
+    
+        try:
+            lifecycle_restarted = bool((lifecycle or {}).get("closed_pids"))
+            binding = _bind_upload_page(
+                context,
+                source_run_id=identity_key,
+                upload_job_id=upload_job_id,
+                draft_title=metadata["title"],
+                lifecycle_restarted=lifecycle_restarted,
+                reuse_existing_page=reuse_existing_page,
+                config=config,
+                selectors=selectors,
+            )
+            create_page = binding["page"]  # never re-enumerated below this point
+            video_reused = binding["origin"] == "reused_uploaded_create_page"
+            job["target_page_binding"] = {
+                key: value for key, value in binding.items() if key != "page"
+            }
+            draft_page = _find_existing_draft_page(context) if (reuse_existing_page and not lifecycle_restarted) else None
+            if draft_page is None:
+                draft_page = context.new_page()
+                cu._open_draft_list_view(draft_page, config, selectors)
+            before = cu._draft_snapshot(draft_page, selectors)
+            job["pre_upload_snapshot"] = before
+            job["pre_upload_snapshot_captured_at"] = cu._now()
+            job["draft_list_url"] = before.get("url")
+            if cu._matching_draft_entries(before, metadata["title"], selectors):
+                job["state"] = "BLOCKED_DUPLICATE_TITLE"
+                cu._save_job(job_path, job)
+                raise MicroVisualUploadError(
+                    BLOCKED_DRAFT_UPLOAD_ADAPTER, "a draft with the same title already exists"
+                )
+            job["state"] = "PREPARED"
+            job["upload_stage"] = "PREPARED"
+            cu._save_job(job_path, job)
+            target_page = _require_bound_page(binding, selectors)
+            job["upload_stage"] = "FORM_PREPARATION"
+            _wait_for_form_ready(target_page, selectors)
+            cu._fill_field(target_page, selectors, "title_input", metadata["title"])
+            if metadata["description"]:
+                cu._fill_field(target_page, selectors, "description_input", metadata["description"])
+            file_selection = None
+            if not video_reused:
+                job["upload_started_at"] = cu._now()
+                job["upload_stage"] = "VIDEO_SELECTION"
+                cu._save_job(job_path, job)
+                file_selection = _select_video_file_once(target_page, selectors, str(final_mp4))
+            job["file_selection"] = file_selection
+            job["upload_stage"] = "WAITING_FOR_VIDEO_READY"
+            cu._save_job(job_path, job)
+            cu._wait_upload_ready(
+                target_page, selectors,
+                timeout_seconds=int(config.get("upload_timeout_seconds", 1800)),
+            )
+            binding["upload_complete"] = True
+            # DOM re-renders invalidate Locators, not the bound Page. Never re-select
+            # a Page here; just resolve a fresh Locator within the same Page.
+            target_page = _require_bound_page(binding, selectors)
+            job["state"] = "UPLOADING"
+            job["upload_stage"] = "SAVE_READINESS"
+            cu._save_job(job_path, job)
+            _assert_save_button_ready(target_page, selectors, metadata["title"])
+            cu._click_draft_save_by_browser_mouse_once(
+                target_page, selectors, job, job_path, expected_page=target_page
+            )
+            after, verified, history, elapsed = cu._verify_new_draft_after_save(
+                draft_page,
+                config,
+                selectors,
+                title=metadata["title"],
+                before_snapshot=before,
+                description=metadata["description"],
+            )
+            if len(verified) == 1 and metadata["title"] not in verified[0]:
+                verified = []
+            cu._finalize_draft_verification(
+                job,
+                job_path,
+                after=after,
+                verified=verified,
+                verification_history=history,
+                title=metadata["title"],
+            )
+            state = str(job.get("state") or "")
+            draft = job.get("verified_draft")
+            if (
+                state != DRAFT_SAVED
+                or not isinstance(draft, dict)
+                or str(draft.get("title") or "") != metadata["title"]
+                or not str(draft.get("row_text") or "").strip()
+                or metadata["title"] not in str(draft.get("row_text") or "")
+            ):
+>               raise MicroVisualUploadError(
+                    FAILED_DRAFT_SAVE, f"draft not confirmed for this job: state={state}"
+                )
+E               wechat_video.micro_visual_upload_adapter.MicroVisualUploadError: draft not confirmed for this job: state=DRAFT_SAVED
+
+src\wechat_video\micro_visual_upload_adapter.py:723: MicroVisualUploadError
+_ test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state0] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000152A9B74E00>
+state = {'className': 'weui-desktop-btn weui-desktop-btn_disabled', 'cursor': 'pointer'}
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            {"className": "weui-desktop-btn weui-desktop-btn_disabled", "cursor": "pointer"},
+            {"className": "weui-desktop-btn", "cursor": "not-allowed"},
+            {
+                "className": "weui-desktop-btn_disabled",
+                "cursor": "not-allowed",
+                "pointerEvents": "auto",
+            },
+        ],
+    )
+    def test_adapter_readiness_treats_css_only_disabled_signals_as_advisory(
+        monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]
+    ) -> None:
+        target = {
+            "enabled": True,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       adapter._assert_save_button_ready(object(), {}, TITLE)
+
+tests\test_micro_visual_upload_adapter.py:885: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = <object object at 0x000001529284A670>, selectors = {}
+title = '��ЧӦ��������ӵ���'
+
+    def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
+        """Use a fresh page-scoped locator; cosmetic disabled styles are advisory."""
+        button = cu._draft_save_button_with_info(page, selectors)
+        if button is None:
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, f"no visible save button on the target page for {title!r}"
+            )
+        # This inventory contains a fresh ElementHandle and Playwright's live
+        # enabled state, but no serialized DOM-state dictionary. The full real DOM
+        # readiness gate runs in channels_uploader immediately before the click.
+        reasons: list[str] = []
+        handle = button.get("handle")
+        if not button.get("enabled") or handle is None or not handle.is_enabled():
+            reasons.append("not enabled")
+        if reasons:
+>           raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                f"target page save button is not interactable ({', '.join(reasons)}); no click attempted",
+            )
+E           wechat_video.micro_visual_upload_adapter.MicroVisualUploadError: target page save button is not interactable (not enabled); no click attempted
+
+src\wechat_video\micro_visual_upload_adapter.py:425: MicroVisualUploadError
+_ test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state1] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000152A9B32750>
+state = {'className': 'weui-desktop-btn', 'cursor': 'not-allowed'}
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            {"className": "weui-desktop-btn weui-desktop-btn_disabled", "cursor": "pointer"},
+            {"className": "weui-desktop-btn", "cursor": "not-allowed"},
+            {
+                "className": "weui-desktop-btn_disabled",
+                "cursor": "not-allowed",
+                "pointerEvents": "auto",
+            },
+        ],
+    )
+    def test_adapter_readiness_treats_css_only_disabled_signals_as_advisory(
+        monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]
+    ) -> None:
+        target = {
+            "enabled": True,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       adapter._assert_save_button_ready(object(), {}, TITLE)
+
+tests\test_micro_visual_upload_adapter.py:885: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = <object object at 0x000001528F03DAD0>, selectors = {}
+title = '��ЧӦ��������ӵ���'
+
+    def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
+        """Use a fresh page-scoped locator; cosmetic disabled styles are advisory."""
+        button = cu._draft_save_button_with_info(page, selectors)
+        if button is None:
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, f"no visible save button on the target page for {title!r}"
+            )
+        # This inventory contains a fresh ElementHandle and Playwright's live
+        # enabled state, but no serialized DOM-state dictionary. The full real DOM
+        # readiness gate runs in channels_uploader immediately before the click.
+        reasons: list[str] = []
+        handle = button.get("handle")
+        if not button.get("enabled") or handle is None or not handle.is_enabled():
+            reasons.append("not enabled")
+        if reasons:
+>           raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                f"target page save button is not interactable ({', '.join(reasons)}); no click attempted",
+            )
+E           wechat_video.micro_visual_upload_adapter.MicroVisualUploadError: target page save button is not interactable (not enabled); no click attempted
+
+src\wechat_video\micro_visual_upload_adapter.py:425: MicroVisualUploadError
+_ test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state2] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015291E09E80>
+state = {'className': 'weui-desktop-btn_disabled', 'cursor': 'not-allowed', 'pointerEvents': 'auto'}
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            {"className": "weui-desktop-btn weui-desktop-btn_disabled", "cursor": "pointer"},
+            {"className": "weui-desktop-btn", "cursor": "not-allowed"},
+            {
+                "className": "weui-desktop-btn_disabled",
+                "cursor": "not-allowed",
+                "pointerEvents": "auto",
+            },
+        ],
+    )
+    def test_adapter_readiness_treats_css_only_disabled_signals_as_advisory(
+        monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]
+    ) -> None:
+        target = {
+            "enabled": True,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       adapter._assert_save_button_ready(object(), {}, TITLE)
+
+tests\test_micro_visual_upload_adapter.py:885: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+page = <object object at 0x000001528F03DC10>, selectors = {}
+title = '��ЧӦ��������ӵ���'
+
+    def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) -> None:
+        """Use a fresh page-scoped locator; cosmetic disabled styles are advisory."""
+        button = cu._draft_save_button_with_info(page, selectors)
+        if button is None:
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER, f"no visible save button on the target page for {title!r}"
+            )
+        # This inventory contains a fresh ElementHandle and Playwright's live
+        # enabled state, but no serialized DOM-state dictionary. The full real DOM
+        # readiness gate runs in channels_uploader immediately before the click.
+        reasons: list[str] = []
+        handle = button.get("handle")
+        if not button.get("enabled") or handle is None or not handle.is_enabled():
+            reasons.append("not enabled")
+        if reasons:
+>           raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                f"target page save button is not interactable ({', '.join(reasons)}); no click attempted",
+            )
+E           wechat_video.micro_visual_upload_adapter.MicroVisualUploadError: target page save button is not interactable (not enabled); no click attempted
+
+src\wechat_video\micro_visual_upload_adapter.py:425: MicroVisualUploadError
+_ test_adapter_readiness_still_blocks_real_disabled_states[True-state1-disabled attribute] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000015291E09610>
+enabled = True, state = {'disabled': ''}, expected_reason = 'disabled attribute'
+
+    @pytest.mark.parametrize(
+        "enabled,state,expected_reason",
+        [
+            (False, {}, "not enabled"),
+            (True, {"disabled": ""}, "disabled attribute"),
+            (True, {"ariaDisabled": "true"}, "aria-disabled=true"),
+            (True, {"pointerEvents": "none"}, "pointer-events:none"),
+        ],
+    )
+    def test_adapter_readiness_still_blocks_real_disabled_states(
+        monkeypatch: pytest.MonkeyPatch,
+        enabled: bool,
+        state: dict[str, Any],
+        expected_reason: str,
+    ) -> None:
+        target = {
+            "enabled": enabled,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       with pytest.raises(MicroVisualUploadError, match=expected_reason):
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'disabled attribute'
+E         Actual message: 'target page save button is not interactable (not enabled); no click attempted'
+
+tests\test_micro_visual_upload_adapter.py:914: AssertionError
+_ test_adapter_readiness_still_blocks_real_disabled_states[True-state2-aria-disabled=true] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000152A9BA3530>
+enabled = True, state = {'ariaDisabled': 'true'}
+expected_reason = 'aria-disabled=true'
+
+    @pytest.mark.parametrize(
+        "enabled,state,expected_reason",
+        [
+            (False, {}, "not enabled"),
+            (True, {"disabled": ""}, "disabled attribute"),
+            (True, {"ariaDisabled": "true"}, "aria-disabled=true"),
+            (True, {"pointerEvents": "none"}, "pointer-events:none"),
+        ],
+    )
+    def test_adapter_readiness_still_blocks_real_disabled_states(
+        monkeypatch: pytest.MonkeyPatch,
+        enabled: bool,
+        state: dict[str, Any],
+        expected_reason: str,
+    ) -> None:
+        target = {
+            "enabled": enabled,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       with pytest.raises(MicroVisualUploadError, match=expected_reason):
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'aria-disabled=true'
+E         Actual message: 'target page save button is not interactable (not enabled); no click attempted'
+
+tests\test_micro_visual_upload_adapter.py:914: AssertionError
+_ test_adapter_readiness_still_blocks_real_disabled_states[True-state3-pointer-events:none] _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000152A9BA39B0>
+enabled = True, state = {'pointerEvents': 'none'}
+expected_reason = 'pointer-events:none'
+
+    @pytest.mark.parametrize(
+        "enabled,state,expected_reason",
+        [
+            (False, {}, "not enabled"),
+            (True, {"disabled": ""}, "disabled attribute"),
+            (True, {"ariaDisabled": "true"}, "aria-disabled=true"),
+            (True, {"pointerEvents": "none"}, "pointer-events:none"),
+        ],
+    )
+    def test_adapter_readiness_still_blocks_real_disabled_states(
+        monkeypatch: pytest.MonkeyPatch,
+        enabled: bool,
+        state: dict[str, Any],
+        expected_reason: str,
+    ) -> None:
+        target = {
+            "enabled": enabled,
+            "state": {
+                "disabled": None,
+                "ariaDisabled": None,
+                "pointerEvents": "auto",
+                **state,
+            },
+        }
+        monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    
+>       with pytest.raises(MicroVisualUploadError, match=expected_reason):
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'pointer-events:none'
+E         Actual message: 'target page save button is not interactable (not enabled); no click attempted'
+
+tests\test_micro_visual_upload_adapter.py:914: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_micro_visual_browser.py::test_flow_controller_reports_missing_new_project_action_without_generating
+FAILED tests/test_micro_visual_upload_adapter.py::test_metadata_never_fabricates_extra_fields
+FAILED tests/test_micro_visual_upload_adapter.py::test_upload_happy_path_returns_draft_saved_with_matching_verified_draft
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_never_writes_qa_reports_on_success_or_failure
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state0]
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state1]
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_treats_css_only_disabled_signals_as_advisory[state2]
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_still_blocks_real_disabled_states[True-state1-disabled attribute]
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_still_blocks_real_disabled_states[True-state2-aria-disabled=true]
+FAILED tests/test_micro_visual_upload_adapter.py::test_adapter_readiness_still_blocks_real_disabled_states[True-state3-pointer-events:none]
