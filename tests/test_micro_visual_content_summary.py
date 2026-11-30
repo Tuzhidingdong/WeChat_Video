@@ -117,6 +117,19 @@ def test_content_brief_does_not_require_or_write_narration_fields(tmp_path: Path
     assert not ({"speech_units", "spoken_text", "display_text", "beats", "pause_after_ms"} & set(result))
 
 
+def test_legacy_narration_fields_are_rejected_from_content_brief(tmp_path: Path) -> None:
+    summary_path, output_root = _brief_fixture(tmp_path)
+    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    data["speech_units"] = [{"unit_id": "U1", "spoken_text": "旧口播稿"}]
+    summary_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(MicroVisualContentSummaryError, match="unsupported fields"):
+        generate_content_only_summary(
+            ROOT, article_dir=ARTICLE_DIR, summary_path=summary_path,
+            output_root=output_root, run_id=RUN_ID, source_metadata=SOURCE_META,
+        )
+    assert not output_root.exists()
+
+
 def test_claim_excerpt_mismatch_is_blocked(tmp_path: Path) -> None:
     summary_path, output_root = _brief_fixture(tmp_path)
     data = json.loads(summary_path.read_text(encoding="utf-8"))
