@@ -273,11 +273,22 @@ def validate_content_summary(
     check("speech_units_text_complete", units_ok,
           "" if units_ok else "speech_units missing text, unique ids or claim references")
 
+    normalized_article = article_source._normalize_source_text(
+        str(package.get("markdown") or "")
+    )
     excerpt_ok = bool(claims) and all(
-        isinstance(item, dict) and len(str(item.get("source_excerpt") or "").strip()) >= 8
+        isinstance(item, dict)
+        and len(str(item.get("source_excerpt") or "").strip()) >= 8
+        and article_source._normalize_source_text(
+            str(item.get("source_excerpt") or "").strip()
+        ) in normalized_article
         for item in claims
     )
-    check("claims_have_source_excerpts", excerpt_ok)
+    check(
+        "claims_have_source_excerpts",
+        excerpt_ok,
+        "" if excerpt_ok else "one or more claim excerpts are missing or not exact source substrings",
+    )
 
     if source_metadata is not None:
         source_run = str(source_metadata.get("run_id") or "")
