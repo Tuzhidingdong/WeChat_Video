@@ -8,7 +8,7 @@ Three independent keys are tracked:
 * ``scene_recipe_sha256`` -- a structured, deterministic scene plan.
 
 A key only becomes ``used`` when Flow was actually submitted (credits spent) or
-the draft was saved. A failure before Flow never marks a sentence as consumed.
+the draft was saved. A failure before Flow never marks a title as consumed.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def scene_recipe(evidence: dict[str, Any], spec: dict[str, Any] | None = None) -
     """Build a deterministic, structured scene plan for de-duplication only.
 
     Scientific text is never sent to Flow; this recipe is ledger evidence and
-    is hashed locally so different claims/sentences produce different keys even
+    is hashed locally so different claims/titles produce different keys even
     though the visual prompt template is deliberately text-free and constant.
     """
     recipe = {
