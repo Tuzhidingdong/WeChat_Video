@@ -278,7 +278,7 @@ def download_generation_result(
         download = download_info.value
     except Exception as exc:  # noqa: BLE001 - fail closed, never retry the click
         raise FlowResultError(
-            DOWNLOAD_FAILED, f"no browser download after selecting 720p: {exc}"
+            DOWNLOAD_FAILED, f"no browser download after selecting Original size: {exc}"
         ) from exc
 
     filename = Path(download.suggested_filename or "flow_original_size.mp4").name
