@@ -1,0 +1,18 @@
+TIME=2026-11-30T10:55:41+08:00
+HEAD=f565a8b1b383ced17b9111a0ca570d1341f31f96
+ISO_STATUS=M config/channels_upload.json
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status=37
+BAT_SHA=de7c31aa077a71328d0bba7018682a623c8123fe69cf02f0d2a45928d3d9b476
+SHA src/wechat_video/planner_summary_adapter.py=32bc65e08830bfd21c4efd25e3459074b1de346a38c1f37df34d9d069b4274e8
+SHA tests/test_planner_summary_contract.py=1b43248cb5d416f6dad8f15c93465ae8abcea08e4b2216f83042922075d4deac
+IMPORT=C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\__init__.py | C:\Users\Administrator\AppData\Local\Temp\opencode\pr11-bat3-run-20261130\src\wechat_video\cli.py
+FLOW_SESSION pid=23748 port=8811 profile=C:\Users\Administrator\AppData\Local\Temp\opencode\pr10-bat3-run-20261130\runtime\browser\Edge_Flow_Profile
+FLOW_PID_STATE=ALIVE
+FLOW_CDP=Edg/158.0.4370.45
+IDENTITY={"account_name": "成核生长", "account_id": "<redacted>", "home_url": "https://channels.weixin.qq.com/platform", "create_url": "https://channels.weixin.qq.com/platform/post/create", "session_pid": "<redacted>", "verified": false, "reason": "home_identity_not_confirmed", "login_required": false, "page_url": "https://channels.weixin.qq.com/login.html", "visible_account_name": false, "visible_account_id": false}
+PROXY_PIDS=PID=24200
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+FLOW_PAGE_COUNT=1
+PAGE_0_URL=https://flow.google.com/?pli=1
+PAGE_0_TITLE=Google Flow – AI creative studio for video, images and custom tools
+PAGE_0_DOM={"buttons": ["help", "more_vert", "Try it now!", "close", "Last modified\narrow_drop_down", "edit", "delete", "add\nNew project"], "textboxes": 0, "login": false, "body": "Skip to main content\nGoogle Flow\nFlow Music\ntv\nFlow TV\nhelp\nmore_vert\nPRO\nIntroducing Gemini Omni 1.2 Flash\n\nBetter character and scene consistency, sharper visuals and fewer jump cuts. See what our newest video model ca"}
