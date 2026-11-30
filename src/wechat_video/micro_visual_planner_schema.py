@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 _UID_RE = re.compile(r"[A-Za-z0-9_-]{1,24}")
+_HAN_RE = re.compile(r"[\\u3400-\\u4dbf\\u4e00-\\u9fff]")
 
 
 class MicroVisualPlannerError(ValueError):
@@ -103,9 +104,10 @@ def validate_micro_visual_planner_output(
         refs = _ids(item["claim_ids"], f"title_candidates[{index}].claim_ids")
         if not _UID_RE.fullmatch(title_id) or title_id in title_ids:
             raise MicroVisualPlannerError(f"title_candidates[{index}].title_id is invalid or duplicated.")
-        if not 6 <= len(title) <= 16 or any(ch.isspace() for ch in title):
+        han_count = len(_HAN_RE.findall(title))
+        if not 6 <= han_count <= 16 or any(ch.isspace() for ch in title):
             raise MicroVisualPlannerError(
-                f"title_candidates[{index}].title must contain 6-16 characters without whitespace."
+                f"title_candidates[{index}].title must contain 6-16 Chinese Han characters without whitespace."
             )
         if title in title_texts:
             raise MicroVisualPlannerError("title_candidates contains duplicate title text.")
