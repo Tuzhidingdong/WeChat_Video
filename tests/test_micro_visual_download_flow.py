@@ -107,6 +107,7 @@ class _FakePage:
         self,
         *,
         mp4: bytes,
+        source_dir: Path,
         filename: str = "flow_original_size.mp4",
         fail: bool = False,
         resolution_items: list[str] | None = None,
@@ -123,7 +124,8 @@ class _FakePage:
         )
         self.hidden_resolution_menus = hidden_resolution_menus
         self.menus = [_FakeMenu(self, ["Download"])]
-        self.source = Path("source.mp4")
+        source_dir.mkdir(parents=True, exist_ok=True)
+        self.source = source_dir / "source.mp4"
         self.source.write_bytes(mp4)
         self.download = _FakeDownload(self.source)
         self.download.suggested_filename = filename
@@ -216,7 +218,7 @@ def _config(**overrides: Any) -> dict[str, Any]:
 
 
 def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4())
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4())
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
@@ -230,7 +232,7 @@ def test_download_uses_legacy_720p_original_size_after_listener(tmp_path: Path) 
 
 
 def test_original_size_item_waits_for_async_menu_render(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), reveal_after_waits=2)
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), reveal_after_waits=2)
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
@@ -241,6 +243,7 @@ def test_original_size_item_waits_for_async_menu_render(tmp_path: Path) -> None:
 
 def test_new_1k_original_size_label_is_selected_and_reported(tmp_path: Path) -> None:
     page = _FakePage(
+        source_dir=tmp_path,
         mp4=_mp4(),
         filename="flow_1k.mp4",
         resolution_items=["1K Original size", "2K Upscaled", "4K Upscaled"],
@@ -258,7 +261,7 @@ def test_new_1k_original_size_label_is_selected_and_reported(tmp_path: Path) -> 
 
 
 def test_upscaled_only_menu_fails_closed_without_selecting_upscale(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), resolution_items=["2K Upscaled", "4K Upscaled"])
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=["2K Upscaled", "4K Upscaled"])
     with pytest.raises(FlowResultError, match="Original size option did not become visible"):
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
@@ -268,6 +271,7 @@ def test_upscaled_only_menu_fails_closed_without_selecting_upscale(tmp_path: Pat
 
 def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
     page = _FakePage(
+        source_dir=tmp_path,
         mp4=_mp4(),
         resolution_items=["720p Original size", "1K Original size", "2K Upscaled"],
     )
@@ -279,7 +283,7 @@ def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
 
 
 def test_download_fails_closed_when_original_size_item_is_absent(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), resolution_items=[])
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=[])
     with pytest.raises(FlowResultError, match="did not become visible") as exc:
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
@@ -290,6 +294,7 @@ def test_download_fails_closed_when_original_size_item_is_absent(tmp_path: Path)
 
 def test_download_fails_closed_when_active_menu_has_duplicate_original_size_items(tmp_path: Path) -> None:
     page = _FakePage(
+        source_dir=tmp_path,
         mp4=_mp4(),
         resolution_items=["720p Original size", "720p Original size"],
     )
@@ -303,7 +308,7 @@ def test_download_fails_closed_when_active_menu_has_duplicate_original_size_item
 
 
 def test_download_fails_closed_without_browser_download_event(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), fail=True)
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), fail=True)
     with pytest.raises(FlowResultError) as exc:
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
@@ -315,7 +320,7 @@ def test_download_fails_closed_without_browser_download_event(tmp_path: Path) ->
 def test_stale_file_is_not_current_result(tmp_path: Path) -> None:
     stale = tmp_path / "old_run.mp4"
     stale.write_bytes(b"old")
-    page = _FakePage(mp4=_mp4(), filename="flow_new.mp4")
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), filename="flow_new.mp4")
     result = download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
@@ -324,7 +329,7 @@ def test_stale_file_is_not_current_result(tmp_path: Path) -> None:
 
 
 def test_no_duplicate_720p_click(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4())
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4())
     download_generation_result(
         page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED}, _config()
     )
@@ -338,7 +343,7 @@ def test_moov_not_at_end_is_still_valid(tmp_path: Path) -> None:
 
 
 def test_cdp_saved_file_is_accepted_when_save_as_raises(tmp_path: Path) -> None:
-    page = _FakePage(mp4=_mp4(), filename="cdp_saved.mp4")
+    page = _FakePage(source_dir=tmp_path, mp4=_mp4(), filename="cdp_saved.mp4")
 
     def save_then_raise(target: str) -> None:
         Path(target).write_bytes(_mp4())
