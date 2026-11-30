@@ -1,0 +1,19 @@
+ORIGINAL_SENTENCE "计算结果显示，Sn$^{2+}$在2DMeso-PDA纳米片上的吸附能为$-6.06$ eV，显著强于其在裸Sn上的吸附能（$-0.23$ eV），表明PDA骨架中的含氧、含氮官能团对Sn$^{2+}$具有强烈的捕获能力（图5a）。"
+ORIGINAL_SENTENCE_SHA 6004fcf39ab257211df07419bc4cc46d224dec302813e07bdd51270fbdb60774
+NQ "计算结果显示，Sn²⁺在2DMeso-PDA纳米片上的吸附能为−6.06eV，显著强于其在裸Sn上的吸附能（−0.23eV）"
+NL "计算结果显示，Sn$^{2+}$在2DMeso-PDA纳米片上的吸附能为$-6.06$eV，显著强于其在裸Sn上的吸附能（$-0.23$eV），表明PDA骨架中的含氧、含氮官能团对Sn$^{2+}$具有强烈的捕获能力（图5a）。"
+NQ_IN_NL False
+LONGEST_COMMON 20 "在2DMeso-PDA纳米片上的吸附能为"
+FIRST_MISMATCH_INDEX 9
+  quote_char "²" U+00B2
+  article_char "$" U+0024
+  quote_ctx "计算结果显示，Sn²⁺在2DMeso-PDA纳米片上的吸附能为−6.06eV，"
+  article_ctx "计算结果显示，Sn$^{2+}$在2DMeso-PDA纳米片上的吸附能为$-6"
+
+OPCODES:
+  replace quote "²⁺" article "$^{2+}$"
+  replace quote "−" article "$-"
+  insert quote "" article "$"
+  replace quote "−" article "$-"
+  insert quote "" article "$"
+  insert quote "" article "，表明PDA骨架中的含氧、含氮官能团对Sn$^{2+}$具有强烈的捕获能力（图5a）。"
