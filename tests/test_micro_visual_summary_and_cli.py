@@ -142,9 +142,14 @@ def _make_deps(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
             "state": "ARTICLE_SOURCE_READY",
             "job_id": "20261130_article-1234_micro_visual",
             "selected_article": {"article_id": ARTICLE_ID, "source_article_sha256": SOURCE_SHA},
+            "planner_summary_path": str(Path(item["run_dir"]) / "summary.json"),
             "summary_run_dir": item["run_dir"],
             "summary_input_root": str(Path(item["run_dir"]).parent),
             "article_package_dir": str(project_root),
+            "discovery": {
+                "mode": "test_fixture",
+                "summary_run_dir": item["run_dir"],
+            },
         }
 
     def upload(_project_root: Path, _run_dir: Path, evidence: dict[str, Any]):
