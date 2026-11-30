@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "flow_url": "https://labs.google/flow",
-  "edge_profile_dir": "runtime/browser/Edge_Flow_Profile",
-  "session_file": "runtime/browser/Edge_Flow_Session.json",
+  "edge_profile_dir": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\opencode\\pr10-bat3-run-20261130\\runtime\\browser\\Edge_Flow_Profile",
+  "session_file": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\opencode\\pr10-bat3-run-20261130\\runtime\\browser\\Edge_Flow_Session.json",
   "headless": false,
   "download_root": "runtime/downloads/micro_visual",
   "stop_before_flow_submit": false,
@@ -32,5 +32,7 @@
   "article_publication_evidence_root": "E:\\Agent\\WeChat\\Video\\outputs",
   "article_summary_input_root": "",
   "uploader_edge_profile_dir": "E:\\Agent\\WeChat\\Video\\runtime\\edge-profile",
-  "uploader_session_file": "E:\\Agent\\WeChat\\Video\\runtime\\edge_session.json"
+  "uploader_session_file": "E:\\Agent\\WeChat\\Video\\runtime\\edge_session.json",
+  "reuse_existing_only": true,
+  "uploader_reuse_existing_only": true
 }
