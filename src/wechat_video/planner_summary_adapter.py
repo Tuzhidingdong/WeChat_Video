@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .article_source import validate_article_summary
 from .planner_output_schema import PlannerContractError, _CJK_RE
 from .source_paragraphs import extract_source_excerpt
 
@@ -77,4 +76,9 @@ def adapt_planner_output(
         "outro_duration_ms": 1800,
         "spoken_cjk_characters": len(_CJK_RE.findall(spoken)),
     }
-    return validate_article_summary(package, summary)
+    # BAT 3 performs its own content-only QA after adaptation. Calling the
+    # legacy Article Summary validator here reintroduces BAT 2 quote/image/stat
+    # presentation gates before BAT 3 can validate the fields it actually uses.
+    # Keep source excerpts exact above; do not weaken article_source validation
+    # for BAT 2 callers.
+    return summary
