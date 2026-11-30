@@ -89,7 +89,7 @@ Flow Prompt 只允许包含：
 
 禁止传给 Flow：
 - draft_title / 选中句 / 任何中文；
-- article_title / summary_title / core_thesis；
+- article_title / core_thesis；
 - claims / source_excerpt；
 - article_id / source_article_sha256；
 - 任何备用字幕、隐藏文字或文字图层指令。
@@ -124,7 +124,7 @@ Prompt 必须包含（英文等价表述）：
 标题候选由 BAT 3 的科研内容 Planner 直接生成，不从口播稿、speech_units 或摘要讲解段落中提取。
 
 每个候选必须：
-- 为 6–16 个字符；
+- 包含 6–16 个汉字，且总长度不超过视频号标题字段限制；
 - 简洁准确，表达一项真实科研发现或可观察现象；
 - 关联一个或多个已有 claim；
 - 能通过 claim → source_excerpt 回溯到文章证据；
