@@ -36,7 +36,11 @@ class _FakeElement:
         return self.name
 
     def get_attribute(self, name: str) -> str | None:
-        return self.name if name == "aria-label" else None
+        if name == "aria-label":
+            return self.name
+        if name == "id":
+            return "download-item" if self.name == "Download" else "resolution-item"
+        return None
 
 
 class _FakeItems:
@@ -141,14 +145,17 @@ class _FakePage:
     def _click_menu_item(self, name: str):
         if name == "Download":
             def switch() -> None:
-                self.menus = [_FakeMenu(self, [], menu_id="target-menu")]
+                self.menus = []
                 if self.reveal_after_waits == 0:
                     self._show_resolution_menus()
             return switch
         return None
 
     def _show_resolution_menus(self) -> None:
-        self.menus = [_FakeMenu(self, self.pending_resolution_items, menu_id="target-menu")]
+        self.menus = [_FakeMenu(
+            self, self.pending_resolution_items, menu_id="resolution-menu",
+            labelledby="download-item",
+        )]
         self.menus.extend(
             _FakeMenu(self, ["720p Original size"], visible=False)
             for _ in range(self.hidden_resolution_menus)
