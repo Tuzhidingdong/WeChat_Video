@@ -182,7 +182,13 @@ def ensure_flow_session(
                 headless=bool(config.get("headless", False)),
                 config_override=edge_config,
             )
-        if not bool(config.get("headless", False)) and bool(config.get("minimize_window", True)):
+        # A reuse-only session belongs to the user. Do not minimize, move,
+        # resize, close, or otherwise take over its visible window.
+        if (
+            not bool(config.get("reuse_existing_only", False))
+            and not bool(config.get("headless", False))
+            and bool(config.get("minimize_window", True))
+        ):
             try:
                 pid = int(session.get("edge_pid") or session.get("pid") or 0)
                 if pid:
