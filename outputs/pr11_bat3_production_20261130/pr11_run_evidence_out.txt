@@ -1,0 +1,41 @@
+=== STATE ===
+browser_cleanup=[{"label": "flow", "pid": null, "closed": false, "reason": "reused_or_unchanged_session"}, {"label": "uploader", "pid": 20220, "closed": false, "reason": "reused_or_unchanged_session"}]
+draft_title=null
+exit_code=2
+message="[统一入口:new] 未找到合格文章或来源校验失败，流程停止；未回退使用旧文章。 决策原因：no safe unfinished job; starting a full new production run"
+run_id="mv-20261130110623-1f2dbb49"
+state="BLOCKED_ARTICLE_SOURCE"
+success=false
+unified_ignored_history_job_ids=[]
+unified_job_id=null
+unified_mode="new"
+unified_quarantined_jobs=[]
+unified_reason="no safe unfinished job; starting a full new production run"
+unified_superseded_job_ids=[]
+verified_draft=null
+
+=== LEDGER ===
+sha=f44ee9b749ff7574964be6c0f4f27b071ca12528f876082b27eecab2272e0e9c
+{"job_id": "ARTICLE_SOURCE", "created_at": "2026-11-30T11:08:48", "draft_state": "BLOCKED_ARTICLE_SOURCE", "error": "planner output rejected: Planner output has 209 Chinese Han characters; expected 200-208."}
+
+=== ARTICLE / MARKERS ===
+article_sha=0f3456a638798e44eef071d6710bd9644b727aab619dcb05cfe0ce5f9511b7f2
+flow_submission_pending.json count=0
+flow_generation_event.json count=0
+download_files=0
+article_dir=False
+
+=== PLANNER SESSION HAN COUNT ===
+text_parts=1
+units=7 han=209
+ U01 han=32 "各向同性软胶束为何堆成多层？引入氯化钾，实现单层介孔聚多巴胺可控组装。"
+ U02 han=27 "纳米片横向0.5至2.5微米，平均孔径约13纳米，厚约4纳米，呈蜂窝状开放孔道。"
+ U03 han=31 "电流密度每平方厘米5毫安时，涂层锡对称电池循环超过2794小时，裸锡只有137小时。"
+ U04 han=28 "原位观察中，裸锡30 min后出现明显枝晶，涂层电极始终保持致密平滑沉积。"
+ U05 han=36 "电荷屏蔽与盐析协同降低胶束亲水性，增强界面亲和力，驱动单胶束横向铺展、单层组装。"
+ U06 han=26 "计算显示，锡离子在介孔PDA纳米片上的吸附能为−6.06 eV，显著强于裸锡的−0.23 eV。"
+ U07 han=29 "核心是均化离子通量、官能团增强亲和并抑制析氢，引导均匀致密沉积。"
+
+=== VALIDATOR SOURCE ===
+
+ORIG=cb60536ea2b6afc29a861f58ce5e17ad4fef2487 status=37

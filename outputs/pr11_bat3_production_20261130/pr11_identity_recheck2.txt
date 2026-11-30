@@ -1,0 +1,17 @@
+{
+  "account_name": "成核生长",
+  "account_id": "<redacted>",
+  "home_url": "https://channels.weixin.qq.com/platform",
+  "create_url": "https://channels.weixin.qq.com/platform/post/create",
+  "session_pid": "<redacted>",
+  "verified": true,
+  "reason": "identity_confirmed_on_platform_home",
+  "login_required": false,
+  "page_url": "https://channels.weixin.qq.com/platform/post/create",
+  "identity_source": "platform_home",
+  "visible_account_name": true,
+  "visible_account_id": true,
+  "create_page_ready": true
+}
+PROC 20220 ALIVE CDP Edg/158.0.4370.45
+PROC 23748 ALIVE CDP Edg/158.0.4370.45
