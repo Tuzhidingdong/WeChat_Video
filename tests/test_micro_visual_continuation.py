@@ -9,6 +9,7 @@ import pytest
 
 from wechat_video import micro_visual_continuation as cont
 from wechat_video.micro_visual_plan import prompt_sha256
+from wechat_video.micro_visual_summary_source import title_key
 
 JOB = "20261128_100000884_0_micro_visual_test"
 PROMPT = "Create one 15 second 9:16 video.\nOne continuous microscopic shot: test subject drift slowly.\n"
@@ -28,7 +29,9 @@ def _job(root: Path, *, prompt: str = PROMPT, ledger: bool = False) -> Path:
     }
     evidence = {
         "article_id": "100000884_0", "source_article_sha256": "a" * 64,
-        "selected_sentence_sha256": "b" * 64, "claim_ids": ["C1"],
+        "selected_title": plan["draft_title"],
+        "selected_title_sha256": title_key("100000884_0", "a" * 64, plan["draft_title"]),
+        "title_candidate_id": "T1", "claim_ids": ["C1"],
         "source_excerpt": "原文摘录", "source_excerpt_references": [],
     }
     (d / "micro_visual_plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
@@ -170,7 +173,7 @@ def test_happy_path_reaches_draft_saved(tmp_path: Path, monkeypatch: pytest.Monk
     result = cont.continue_micro_visual_run(tmp_path, JOB, deps=deps)
     assert result["state"] == "DRAFT_SAVED"
     assert result["verified_draft"]["title"] == "胶束在界面横向铺展"
-    assert deps["_calls"]["upload"]["selected_sentence"] == "胶束在界面横向铺展"
+    assert deps["_calls"]["upload"]["selected_title"] == "胶束在界面横向铺展"
     assert deps["_calls"]["prompt"].strip() == PROMPT.strip()
     d = tmp_path / "outputs" / JOB
     assert (d / "flow_generation_report.json").is_file()
