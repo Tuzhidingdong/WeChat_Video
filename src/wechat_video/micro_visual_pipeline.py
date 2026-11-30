@@ -482,7 +482,7 @@ def run_literature_micro_visual(
             )
             downloaded_ok = True
             download_state = "DOWNLOAD_SUCCESS"
-            failure_stage = "UPLOAD"
+            failure_stage = "VIDEO_FINALIZE"
         original = run_dir / "flow_original.mp4"
         final = run_dir / "final.mp4"
         shutil.copy2(downloaded["path"], original)
@@ -491,6 +491,7 @@ def run_literature_micro_visual(
             downloaded["sha256"] + "\n", encoding="utf-8"
         )
 
+        failure_stage = "UPLOAD"
         upload = deps["upload"](root, run_dir, evidence)
         draft = upload.get("verified_draft")
         draft_ok = (
