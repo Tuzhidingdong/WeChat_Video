@@ -53,8 +53,8 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
     }
     evidence = {
         "article_id": "100000764_0", "source_article_sha256": "b" * 64,
-        "selected_title": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
-        "draft_title": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
+        "selected_title": "液滴薄膜铺展",
+        "draft_title": "液滴薄膜铺展",
         "draft_title_sha256": "c" * 64, "selected_title_sha256": "d" * 64,
         "title_candidate_id": "T1", "selected_title_source": "title_candidates:T1",
         "claim_ids": ["c1"], "source_excerpt": "原始文本",
