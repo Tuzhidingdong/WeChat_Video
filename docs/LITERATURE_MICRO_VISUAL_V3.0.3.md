@@ -51,7 +51,7 @@ BAT 3 使用专用的 evidence-only Planner 契约：
 - core_thesis / thesis_claim_ids：核心发现及其证据关联；
 - title_candidates：6–16 字的独立中文草稿标题候选及其 claim 关联。
 
-程序从 source_ref.paragraph_index 自动提取精确 source_excerpt，并校验文章 ID、文章 SHA、claim 关联和标题候选。不得生成或要求 speech_units、spoken_text、display_text、pause_after_ms、beats 或任何一分钟口播字数范围。
+程序从 source_ref.paragraph_index 自动提取精确 source_excerpt，并校验文章 ID、文章 SHA、claim 关联和标题候选。标题必须有 6–16 个汉字，并满足视频号标题字段 6–16 字总长度限制。不得生成或要求 speech_units、spoken_text、display_text、pause_after_ms、beats 或任何一分钟口播字数范围。
 
 ### 1.2 视频目标
 
@@ -65,15 +65,16 @@ BAT 3 使用专用的 evidence-only Planner 契约：
 
 Flow 不接收中文标题、科学结论、claims、source excerpts 或文章元数据；只接收经过证据支持的英文视觉场景描述和固定生成约束。
 
-## 2. 与 V3.0.1 的差异
+## 2. 与 V3.0.2 的差异
 
-| 项 | V3.0.1 | V3.0.3 |
+| 项 | V3.0.2 | V3.0.3 |
 |---|---|---|
-| Flow 画面文字 | Flow 生成中文原句 | 禁止任何画面文字 |
-| 文字素材用途 | 口播稿段落作为画面文字 | 独立 title_candidates 只写入草稿标题 |
-| evidence_metadata | 只进台账 | 不变 |
-| 草稿标题来源 | 旧摘要字段 | 经 claims 证据关联的独立标题候选 |
-| 标题回读 | 仅草稿存在 | 还需标题与 draft_title 完全一致 |
+| Flow 画面文字 | 禁止任何画面文字 | 保持禁止任何画面文字 |
+| 科研内容 Planner | 沿用旧 Article Summary 结构 | 独立 evidence-only 内容契约 |
+| 标题来源 | 从摘要句子中选择 | 独立 title_candidates，逐条关联 claim |
+| 质量门禁 | 继承口播稿式字段和字数检查 | 只检查来源、claim、原文摘录和标题候选 |
+| Flow 音频 | 纯器乐、禁止人声 | 保持纯器乐、禁止人声 |
+| 标题回读 | 标题与 draft_title 完全一致 | 保持逐字一致和草稿归属验证 |
 
 ---
 
