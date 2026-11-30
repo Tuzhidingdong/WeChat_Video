@@ -1,0 +1,13 @@
+TIME_LOCAL=2026-11-30T09:46:51+08:00
+HEAD=11360c84cc10bf1cadc0453b3fa2ce127780c9e5
+STATUS=M config/channels_upload.json
+UPLOADER 20220 ALIVE
+  CDP=Edg/158.0.4370.45
+FLOW 22452 GONE
+  CDP_FAIL=UploadBlockedError Dedicated Edge CDP endpoint is not responding on loopback port 13640.
+PROXY 14072 GONE
+IDENTITY={"account_name": "成核生长", "account_id": "<redacted>", "home_url": "https://channels.weixin.qq.com/platform", "create_url": "https://channels.weixin.qq.com/platform/post/create", "session_pid": "<redacted>", "verified": false, "reason": "home_identity_not_confirmed", "login_required": false, "page_url": "https://channels.weixin.qq.com/login.html", "visible_account_name": false, "visible_account_id": false}
+FLOW_CONFIG={"model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16", "resolution": "720p", "output_count": 1, "headless": false, "minimize_window": true}
+UPSTREAM=E:\Agent\WeChat\data\daily_runs
+DECISION action=new job=None reason=no safe unfinished job; starting a full new production run
+CONTENT_SUMMARY_FNS=["verify_run_binding"]
