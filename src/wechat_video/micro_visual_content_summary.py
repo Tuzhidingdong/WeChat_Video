@@ -102,7 +102,7 @@ def _validate_micro_visual_content_contract(
         if (
             not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", title_id)
             or title_id in title_ids
-            or not 6 <= len(title) <= 16
+            or not 6 <= sum(1 for ch in title if 0x3400 <= ord(ch) <= 0x4dbf or 0x4e00 <= ord(ch) <= 0x9fff) <= 16
             or any(ch.isspace() for ch in title)
             or title in title_texts
             or not refs
