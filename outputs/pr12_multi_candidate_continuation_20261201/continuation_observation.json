@@ -1,0 +1,35 @@
+{
+  "started_at": "2026-12-01T23:06:40",
+  "before_sha": {
+    "flow_generation_event.json": "dcb92270afbc81a8c42f958381ede817b93b6ec8e93240faf5af1ea6e7e54987",
+    "micro_visual_plan.json": "1e48cbca2f0e7c762faafdd817f84b61665b45596d53b68900af7030aaf16707",
+    "source_evidence.json": "210e46eaab3a2083509fee885f20336336932750a1b8a78631500a28d07fb77f",
+    "visual_theme_binding.json": "783550dfac087e1b408381b902277cd22c0470429f03ab73f6d104ee42ffbe31",
+    "flow_prompt.txt": "f37c4d9647c3f12ed011ba754c8970958e3b5b8d3ae35a81302a01613267c653",
+    "draft_title.txt": "fbe3d00ef21144f115d3beecc9bc92c0e220547c50222b9797f66643e8899fe9",
+    "jobs.jsonl": "f01bef1d5ad6e98cf21383e3b5ee8b0a430b5c010afe0791b9fbdae3dd940abe"
+  },
+  "status": "FLOW_SUBMISSION_UNKNOWN",
+  "result": {
+    "state": "FLOW_SUBMISSION_UNKNOWN",
+    "automatic_publication": false,
+    "job_id": "20261130_100000884_0_micro_visual",
+    "flow_result_state": "RESULT_NOT_LOCATED",
+    "download_state": "NOT_ATTEMPTED",
+    "failure_stage": "FLOW_RESULT",
+    "candidate_count": 0,
+    "downloaded_candidate_count": 0,
+    "reason": "no result card exposed a readable Reuse prompt; tiles=9; unreadable_indices=[0, 1, 2, 3, 4, 5, 6, 7, 8]"
+  },
+  "finished_at": "2026-12-01T23:08:01",
+  "after_sha": {
+    "flow_generation_event.json": "f67c8253b73cae5c100a7ba8b1f31fffe078be26ec249473cb5116b8f1057467",
+    "micro_visual_plan.json": "1e48cbca2f0e7c762faafdd817f84b61665b45596d53b68900af7030aaf16707",
+    "source_evidence.json": "210e46eaab3a2083509fee885f20336336932750a1b8a78631500a28d07fb77f",
+    "visual_theme_binding.json": "783550dfac087e1b408381b902277cd22c0470429f03ab73f6d104ee42ffbe31",
+    "flow_prompt.txt": "f37c4d9647c3f12ed011ba754c8970958e3b5b8d3ae35a81302a01613267c653",
+    "draft_title.txt": "fbe3d00ef21144f115d3beecc9bc92c0e220547c50222b9797f66643e8899fe9",
+    "jobs.jsonl": "2059896007b808c65b8366508d996fca3d43e1f2053f0090f0784556a59fc166"
+  },
+  "candidate_dirs": []
+}
