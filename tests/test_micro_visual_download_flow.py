@@ -299,7 +299,7 @@ def test_new_1k_original_size_label_is_selected_and_reported(tmp_path: Path) -> 
 
 def test_upscaled_only_menu_fails_closed_without_selecting_upscale(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=["2K Upscaled", "4K Upscaled"])
-    with pytest.raises(FlowResultError, match="Original size option did not become visible"):
+    with pytest.raises(FlowResultError, match=r"expected exactly one Original size option.*visible_match_count=0"):
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
@@ -312,7 +312,7 @@ def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
         mp4=_mp4(),
         resolution_items=["720p Original size", "1K Original size", "2K Upscaled"],
     )
-    with pytest.raises(FlowResultError, match="ambiguous visible Original size option"):
+    with pytest.raises(FlowResultError, match=r"expected exactly one Original size option.*visible_match_count=2"):
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
@@ -321,7 +321,7 @@ def test_multiple_original_size_labels_fail_closed(tmp_path: Path) -> None:
 
 def test_download_fails_closed_when_original_size_item_is_absent(tmp_path: Path) -> None:
     page = _FakePage(source_dir=tmp_path, mp4=_mp4(), resolution_items=[])
-    with pytest.raises(FlowResultError, match="did not become visible") as exc:
+    with pytest.raises(FlowResultError, match=r"expected exactly one Original size option.*visible_match_count=0") as exc:
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
@@ -335,7 +335,7 @@ def test_download_fails_closed_when_active_menu_has_duplicate_original_size_item
         mp4=_mp4(),
         resolution_items=["720p Original size", "720p Original size"],
     )
-    with pytest.raises(FlowResultError, match="ambiguous visible") as exc:
+    with pytest.raises(FlowResultError, match=r"expected exactly one Original size option.*visible_match_count=2") as exc:
         download_generation_result(
             page, _FakeCapture(tmp_path), {"state": RESULT_LOCATED, "menu_id": "target-menu"}, _config()
         )
