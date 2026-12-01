@@ -111,6 +111,43 @@ def _menu_for_trigger(page: Any, trigger: Any) -> tuple[Any, str]:
     return matches[0]
 
 
+def _wait_for_menu_for_trigger(
+    page: Any,
+    trigger: Any,
+    *,
+    timeout_ms: int = 8000,
+) -> tuple[Any, str]:
+    """Wait for the menu explicitly owned by a trigger to become visible.
+
+    Only a temporarily missing association (zero matching visible menus) is
+    retried. Missing accessibility ownership and ambiguous associations still
+    fail immediately; retries never broaden the lookup to page-wide menu items.
+    """
+    timeout_ms = max(1, int(timeout_ms))
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    last_error: FlowResultError | None = None
+    while True:
+        try:
+            return _menu_for_trigger(page, trigger)
+        except FlowResultError as exc:
+            if "matched_menus=0" not in str(exc):
+                raise
+            last_error = exc
+
+        remaining_ms = int((deadline - time.monotonic()) * 1000)
+        if remaining_ms <= 0:
+            detail = str(last_error) if last_error else "menu did not appear"
+            raise FlowResultError(
+                DOWNLOAD_FAILED,
+                f"timed out waiting for the trigger-bound Flow menu; {detail}",
+            ) from last_error
+        wait_ms = min(100, max(1, remaining_ms))
+        try:
+            page.wait_for_timeout(wait_ms)
+        except Exception:  # noqa: BLE001 - support limited Playwright wrappers
+            time.sleep(min(0.05, wait_ms / 1000.0))
+
+
 def _wait_for_scoped_menu_item(
     menu: Any, name: Any, *, timeout_ms: int = 8000, label: str | None = None
 ) -> Any:
@@ -265,7 +302,11 @@ def locate_generation_result(
                 menu_button = menu.first
                 menu_button.click(timeout=8000)
                 try:
-                    bound_menu, bound_menu_id = _menu_for_trigger(page, menu_button)
+                    bound_menu, bound_menu_id = _wait_for_menu_for_trigger(
+                        page,
+                        menu_button,
+                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                    )
                     _wait_for_scoped_menu_item(
                         bound_menu, "Download",
                         timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
@@ -293,7 +334,11 @@ def locate_generation_result(
                 menu_button = menu.first
                 menu_button.click(timeout=8000)
                 try:
-                    bound_menu, bound_menu_id = _menu_for_trigger(page, menu_button)
+                    bound_menu, bound_menu_id = _wait_for_menu_for_trigger(
+                        page,
+                        menu_button,
+                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+                    )
                     _wait_for_scoped_menu_item(
                         bound_menu, "Download",
                         timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
@@ -355,7 +400,9 @@ def download_generation_result(
 
     # Download opens a submenu. Bind that submenu to the exact Download
     # menuitem that was clicked, rather than searching every visible menu.
-    resolution_menu, resolution_menu_id = _menu_for_trigger(page, item)
+    resolution_menu, resolution_menu_id = _wait_for_menu_for_trigger(
+        page, item, timeout_ms=menu_timeout_ms
+    )
     resolution = _wait_for_scoped_menu_item(
         resolution_menu,
         ORIGINAL_SIZE_MENU_ITEM,
