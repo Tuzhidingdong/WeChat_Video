@@ -8,6 +8,7 @@ from wechat_video.micro_visual_flow_result import (
     RESULT_LOCATED,
     RESULTS_LOCATED,
     RESULT_NOT_LOCATED,
+    PROMPT_MATCH_MIN_SCORE,
     _prompt_similarity,
     locate_generation_result,
     open_result_candidate_menu,
@@ -176,10 +177,7 @@ def test_prompt_similarity_normalizes_cosmetic_ui_differences() -> None:
 
 
 def test_locator_selects_highest_fuzzy_match_not_exact_only() -> None:
-    weaker = EXPECTED.replace(
-        "colloidal micelles spreading laterally",
-        "metallic particles moving rapidly",
-    )
+    weaker = "A cinematic landscape with mountains and clouds."
     best = EXPECTED.replace(
         "colloidal micelles",
         "colloidal micellar assemblies",
@@ -223,10 +221,13 @@ def test_locator_fails_closed_when_all_prompt_scores_are_too_low() -> None:
     assert page.more_clicks == []
 
 
-def test_locator_returns_all_equally_best_candidates_for_review() -> None:
-    candidate = EXPECTED.replace("colloidal micelles", "colloidal micellar assemblies")
-    weaker = EXPECTED.replace("colloidal micelles", "metallic flakes")
-    page = _Page([candidate, candidate, weaker])
+def test_locator_returns_all_candidates_at_or_above_threshold_for_manual_review() -> None:
+    candidate_a = EXPECTED.replace("colloidal micelles", "colloidal micellar assemblies")
+    candidate_b = EXPECTED.replace(
+        "soft laboratory lighting", "soft diffused laboratory lighting"
+    )
+    unrelated = "A cinematic landscape with mountains and clouds."
+    page = _Page([candidate_a, candidate_b, unrelated])
 
     result = locate_generation_result(
         page, {}, timeout_seconds=1, expected_prompt=EXPECTED
@@ -234,12 +235,12 @@ def test_locator_returns_all_equally_best_candidates_for_review() -> None:
 
     assert result["state"] == RESULTS_LOCATED
     assert len(result["result_candidates"]) == 2
+    assert result["accepted_candidate_count"] == 2
     assert [item["tile_index"] for item in result["result_candidates"]] == [0, 1]
-    assert all(
-        item["prompt_match_score"] >= item["prompt_match_threshold"]
-        for item in result["result_candidates"]
-    )
-    assert result["prompt_top_candidates"][0]["tile_index"] == 0
+    scores = [item["prompt_match_score"] for item in result["result_candidates"]]
+    assert all(PROMPT_MATCH_MIN_SCORE <= score <= 1.0 for score in scores)
+    assert scores[0] != scores[1]  # not limited to exact top-score ties
+    assert result["prompt_top_candidates"][0]["tile_index"] == 1
     assert page.more_clicks == []
 
     opened = [
