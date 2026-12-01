@@ -103,7 +103,11 @@ class _FakeLocator:
     def get_by_role(self, role: str, name: str | None = None, exact: bool = False):
         if role == "menu":
             menus = (
-                [_FakeMenu(["Download"] * self.download_items)]
+                [_FakeMenu(
+                    ["Download"] * self.download_items,
+                    menu_id="fake-download-menu",
+                    labelledby="fake-more-options-trigger",
+                )]
                 if self.menu_open else []
             )
             return _FakeRoleItems(menus)
@@ -141,6 +145,9 @@ class _FakeMenuButton:
     def __init__(self, owner: _FakeLocator):
         self.owner = owner
 
+    def get_attribute(self, name: str) -> str | None:
+        return "fake-more-options-trigger" if name == "id" else None
+
     def count(self) -> int:
         return 1
 
@@ -173,12 +180,24 @@ class _FakeRoleItems:
 
 
 class _FakeMenu:
-    def __init__(self, item_names: list[str], visible: bool = True):
+    def __init__(
+        self,
+        item_names: list[str],
+        visible: bool = True,
+        *,
+        menu_id: str = "fake-download-menu",
+        labelledby: str = "fake-more-options-trigger",
+    ):
         self.item_names = item_names
         self.visible = visible
+        self.menu_id = menu_id
+        self.labelledby = labelledby
 
     def is_visible(self) -> bool:
         return self.visible
+
+    def get_attribute(self, name: str) -> str | None:
+        return {"id": self.menu_id, "aria-labelledby": self.labelledby}.get(name)
 
     def get_by_role(self, role: str, *, name: str, exact: bool = False) -> _FakeRoleItems:
         assert role == "menuitem"
