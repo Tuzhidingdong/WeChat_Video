@@ -615,6 +615,14 @@ def continue_micro_visual_run(
         "flow_platform_error": None,
         "flow_result_candidate_count": candidate_total,
         "flow_downloaded_candidate_count": candidate_total,
+        "downloaded_resolution_kind": (
+            downloaded_candidates[0]["downloaded"].get("resolution_kind")
+            if candidate_total == 1 else None
+        ),
+        "downloaded_resolution_label": (
+            downloaded_candidates[0]["downloaded"].get("selected_resolution_label")
+            if candidate_total == 1 else None
+        ),
         "candidate_drafts_saved_count": len(saved_candidates),
         "candidate_drafts": saved_candidates,
     })
@@ -676,6 +684,7 @@ def continue_micro_visual_run(
             saved_candidates[0]["verified_draft"] if candidate_total == 1 else None
         ),
         "candidate_count": candidate_total,
+        "candidate_drafts_saved_count": len(saved_candidates),
         "candidate_drafts": saved_candidates,
         "flow_submitted": True,
         **classify_states(
