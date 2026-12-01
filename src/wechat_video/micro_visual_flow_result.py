@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 import time
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -252,6 +254,170 @@ def _wait_for_unique_visible_menu_item(
     )
 
 
+PROMPT_MATCH_MIN_SCORE = 0.70
+PROMPT_MATCH_TIE_EPSILON = 1e-6
+
+
+def _normalize_prompt_match(value: str) -> str:
+    """Normalize cosmetic UI differences without discarding prompt wording."""
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return "".join(character for character in normalized if character.isalnum())
+
+
+def _prompt_similarity(expected: str, candidate: str) -> float:
+    """Score two prompts using ordered text and character-trigram overlap."""
+    left = _normalize_prompt_match(expected)
+    right = _normalize_prompt_match(candidate)
+    if not left or not right:
+        return 0.0
+
+    sequence_score = SequenceMatcher(None, left, right, autojunk=False).ratio()
+    if min(len(left), len(right)) < 3:
+        ngram_score = sequence_score
+    else:
+        left_grams = {left[index:index + 3] for index in range(len(left) - 2)}
+        right_grams = {right[index:index + 3] for index in range(len(right) - 2)}
+        denominator = len(left_grams) + len(right_grams)
+        ngram_score = (
+            2.0 * len(left_grams & right_grams) / denominator
+            if denominator else 0.0
+        )
+    length_score = min(len(left), len(right)) / max(len(left), len(right))
+    return round(
+        0.65 * sequence_score + 0.25 * ngram_score + 0.10 * length_score,
+        6,
+    )
+
+
+def _locate_expected_prompt_result(
+    page: Any,
+    config: dict[str, Any],
+    *,
+    timeout_seconds: float,
+    expected_prompt: str,
+) -> dict[str, Any]:
+    """Fuzzy-rank every visible result card, then bind the best card's own menu."""
+    deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+    tiles = page.locator(GENERIC_TILE_SELECTOR)
+    while time.monotonic() < deadline:
+        count = int(tiles.count())
+        if count > 0:
+            break
+        try:
+            page.wait_for_timeout(300)
+        except Exception:
+            time.sleep(0.3)
+    else:
+        return {"state": RESULT_NOT_LOCATED, "reason": "no result tiles became visible"}
+
+    candidates: list[dict[str, Any]] = []
+    unreadable_indices: list[int] = []
+    textbox_selector = "[role='textbox'][aria-label='What do you want to create?']"
+    for index in range(count):
+        tile = tiles.nth(index)
+        try:
+            tile.hover(timeout=8000)
+            page.wait_for_timeout(200)
+            tile.get_by_role("button", name="Reuse prompt").click(timeout=8000)
+            page.wait_for_timeout(300)
+            box = page.locator(textbox_selector)
+            candidate_prompt = str(box.first.inner_text() or "").strip()
+            if not candidate_prompt:
+                unreadable_indices.append(index)
+                continue
+            candidates.append({
+                "index": index,
+                "score": _prompt_similarity(expected_prompt, candidate_prompt),
+            })
+        except Exception:
+            unreadable_indices.append(index)
+
+    if not candidates:
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": (
+                "no result card exposed a readable Reuse prompt; "
+                f"tiles={count}; unreadable_indices={unreadable_indices[:20]}"
+            ),
+        }
+
+    ranked = sorted(candidates, key=lambda item: (-item["score"], item["index"]))
+    best = ranked[0]
+    best_score = float(best["score"])
+    top_scores = [
+        {"tile_index": item["index"], "score": item["score"]}
+        for item in ranked[:5]
+    ]
+    if best_score < PROMPT_MATCH_MIN_SCORE:
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": (
+                "best result-card prompt similarity is below the acceptance threshold; "
+                f"best_score={best_score:.6f}; threshold={PROMPT_MATCH_MIN_SCORE:.2f}; "
+                f"top_candidates={top_scores}"
+            ),
+        }
+    if (
+        len(ranked) > 1
+        and abs(best_score - float(ranked[1]["score"])) <= PROMPT_MATCH_TIE_EPSILON
+    ):
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": (
+                "top result-card prompt candidates are tied; refusing an arbitrary card; "
+                f"top_candidates={top_scores}"
+            ),
+        }
+
+    matched_index = int(best["index"])
+    tile = tiles.nth(matched_index)
+    try:
+        tile.hover(timeout=8000)
+        menu_button = tile.locator('button[aria-label="More options"]')
+        if menu_button.count() != 1 or not menu_button.first.is_visible():
+            return {
+                "state": RESULT_NOT_LOCATED,
+                "reason": f"best-matched tile {matched_index} has no unique visible More options control",
+                "prompt_match_score": best_score,
+                "prompt_top_candidates": top_scores,
+            }
+        menu_button = menu_button.first
+        menu_button.click(timeout=8000)
+        bound_menu, bound_menu_id = _wait_for_menu_for_trigger(
+            page,
+            menu_button,
+            timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+        )
+        _wait_for_scoped_menu_item(
+            bound_menu,
+            "Download",
+            timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+            label="Download",
+        )
+    except Exception as exc:  # noqa: BLE001 - keep menu binding fail-closed
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": f"best-matched tile menu could not be safely bound: {exc}",
+            "prompt_match_score": best_score,
+            "prompt_top_candidates": top_scores,
+        }
+
+    return {
+        "state": RESULT_LOCATED,
+        "tile_selector": GENERIC_TILE_SELECTOR,
+        "tile_index": matched_index,
+        "tile_aria": tile.get_attribute("aria-label"),
+        "menu_id": bound_menu_id,
+        "download_menu_item": "Download",
+        "menu_scope": "trigger_aria_relationship",
+        "prompt_match_method": "normalized_sequence_and_char_trigram",
+        "prompt_match_score": best_score,
+        "prompt_match_threshold": PROMPT_MATCH_MIN_SCORE,
+        "prompt_candidate_count": len(candidates),
+        "prompt_top_candidates": top_scores,
+    }
+
+
 def locate_generation_result(
     page: Any,
     config: dict[str, Any],
@@ -259,74 +425,26 @@ def locate_generation_result(
     timeout_seconds: float = 300,
     expected_prompt: str | None = None,
 ) -> dict[str, Any]:
-    """Find this job's result tile and confirm its Download menu item exists.
+    """Find this job's result tile and confirm its card-bound Download menu.
 
-    When ``expected_prompt`` is supplied, tiles are identified by their Reuse
-    prompt text instead of by a hard-coded aria-label, so historical tiles
-    cannot be mistaken for the current generation.
+    With an expected prompt, every visible card's Reuse prompt is scored and the
+    highest-confidence candidate is selected. Exact text equality is not required.
+    The selected card's menu is still bound by its explicit accessibility relation.
     """
+    if expected_prompt:
+        return _locate_expected_prompt_result(
+            page,
+            config,
+            timeout_seconds=timeout_seconds,
+            expected_prompt=expected_prompt,
+        )
+
     deadline = time.monotonic() + max(1.0, float(timeout_seconds))
     last_reason = "no result tile"
     while time.monotonic() < deadline:
-        tiles = page.locator(GENERIC_TILE_SELECTOR if expected_prompt else RESULT_TILE_SELECTOR)
+        tiles = page.locator(RESULT_TILE_SELECTOR)
         count = tiles.count()
-        if expected_prompt:
-            normalized_expected = re.sub(r"\n\s*\n", "\n", expected_prompt.strip())
-            matched_index = None
-            for index in range(count):
-                tile = tiles.nth(index)
-                try:
-                    tile.hover(timeout=8000)
-                    page.wait_for_timeout(300)
-                    tile.get_by_role("button", name="Reuse prompt").click(timeout=8000)
-                    page.wait_for_timeout(400)
-                    box = page.locator("[role='textbox'][aria-label='What do you want to create?']")
-                    text = re.sub(r"\n\s*\n", "\n", box.first.inner_text()).strip()
-                    if text == normalized_expected:
-                        matched_index = index
-                        break
-                except Exception:
-                    continue
-            if matched_index is None:
-                last_reason = "no tile matched the expected prompt"
-                page.wait_for_timeout(2000)
-                continue
-            tile = tiles.nth(matched_index)
-            try:
-                tile.hover(timeout=8000)
-                menu = tile.locator('button[aria-label="More options"]')
-                if menu.count() != 1 or not menu.first.is_visible():
-                    last_reason = "More options control hidden"
-                    page.wait_for_timeout(2000)
-                    continue
-                menu_button = menu.first
-                menu_button.click(timeout=8000)
-                try:
-                    bound_menu, bound_menu_id = _wait_for_menu_for_trigger(
-                        page,
-                        menu_button,
-                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
-                    )
-                    _wait_for_scoped_menu_item(
-                        bound_menu, "Download",
-                        timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
-                        label="Download",
-                    )
-                except FlowResultError as exc:
-                    last_reason = str(exc)
-                else:
-                    return {
-                        "state": RESULT_LOCATED,
-                        "tile_selector": GENERIC_TILE_SELECTOR,
-                        "tile_index": matched_index,
-                        "tile_aria": tile.get_attribute("aria-label"),
-                        "menu_id": bound_menu_id,
-                        "download_menu_item": "Download",
-                        "menu_scope": "trigger_aria_relationship",
-                    }
-            except Exception as exc:
-                last_reason = f"tile interaction failed: {exc}"
-        elif count == 1:
+        if count == 1:
             tile = tiles.first
             tile.hover(timeout=8000)
             menu = tile.locator('button[aria-label="More options"]')
