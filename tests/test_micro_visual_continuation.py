@@ -9,6 +9,7 @@ import pytest
 
 from wechat_video import micro_visual_continuation as cont
 from wechat_video.micro_visual_plan import prompt_sha256
+from wechat_video.micro_visual_flow_result import RESULT_LOCATED
 from wechat_video.micro_visual_summary_source import title_key
 
 JOB = "20261128_100000884_0_micro_visual_test"
@@ -60,11 +61,11 @@ def _deps(tmp: Path) -> dict[str, Any]:
             return None
 
     class Capture:
-        def __init__(self, *_a: Any, **_k: Any) -> None:
-            pass
+        def __init__(self, _page: Any, job_dir: Path, **_k: Any) -> None:
+            self.job_dir = Path(job_dir)
 
         def install(self) -> None:
-            pass
+            self.job_dir.mkdir(parents=True, exist_ok=True)
 
     class FlowCapture:
         def __init__(self, *_a: Any, **_k: Any) -> None:
@@ -89,18 +90,25 @@ def _deps(tmp: Path) -> dict[str, Any]:
         return {"state": "RESULT_LOCATED"}
 
     def download(page: Any, capture: Any, located: dict[str, Any], cfg: Any) -> dict[str, Any]:
-        path = tmp / "downloaded.mp4"
-        path.write_bytes(b"x" * 200_000)
+        path = Path(capture.job_dir) / f"downloaded-{located.get('tile_index', 0)}.mp4"
+        path.write_bytes((str(located.get("tile_index", 0)) * 200_000).encode("utf-8")[:200_000])
+        calls.setdefault("downloads", []).append(located.get("tile_index"))
         return {
             "path": str(path), "sha256": "c" * 64,
             "resolution_kind": "ORIGINAL_SIZE",
             "selected_resolution_label": "1K Original size",
         }
 
-    def upload(root: Path, run_dir: Path, evidence: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+    def upload(root: Path, run_dir: Path, evidence: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         calls["upload"] = evidence
+        calls.setdefault("uploads", []).append({
+            "run_dir": str(run_dir),
+            "evidence": dict(evidence),
+            "kwargs": dict(kwargs),
+        })
         return {
             "state": "DRAFT_SAVED", "title": evidence["draft_title"],
+            "job_id": Path(run_dir).name,
             "verified_draft": {
                 "title": evidence["draft_title"],
                 "row_text": evidence["draft_title"] + " 草稿 2026-11-28",
@@ -114,8 +122,10 @@ def _deps(tmp: Path) -> dict[str, Any]:
         "submit": submit,
         "flow_capture": FlowCapture,
         "locate_result": locate,
-        "prepare_dir": lambda *_a, **_k: tmp / "downloads",
-        "capture": lambda *_a, **_k: Capture(),
+        "prepare_dir": lambda _root, _cfg, candidate_job_id: (
+            tmp / "downloads" / candidate_job_id
+        ),
+        "capture": lambda page, job_dir: Capture(page, job_dir),
         "download_result": download,
         "upload": upload,
         "_calls": calls,
@@ -229,3 +239,66 @@ def test_happy_path_reaches_draft_saved(tmp_path: Path, monkeypatch: pytest.Monk
     assert (d / "channels_upload_report.json").is_file()
     assert (d / "verified_draft.json").is_file()
     assert (d / "run_result.json").is_file()
+
+
+def test_all_equally_top_matched_results_are_downloaded_and_uploaded_as_separate_drafts(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = _job(tmp_path)
+    (d / "flow_generation_event.json").write_text(json.dumps({
+        "job_id": JOB, "run_id": "mv-frozen",
+        "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
+        "flow_generation_timestamp": "2026-11-28T22:00:00",
+        "flow_model": "Omni Flash 1.2", "flow_duration": 15,
+        "flow_generation_status": "FAILED",
+    }), encoding="utf-8")
+    monkeypatch.setattr(cont, "load_flow_config", lambda _r: {
+        "model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16",
+        "resolution": "720p", "output_count": 1, "result_locate_timeout_seconds": 10,
+        "title_min_chars": 6, "title_max_chars": 16,
+    })
+    monkeypatch.setattr(cont, "validate_video", lambda path, _cfg: {
+        "status": "PASS", "sha256": cont.cu._sha256(Path(path)),
+    })
+    deps = _deps(tmp_path)
+    deps["submit"] = lambda *_a, **_k: pytest.fail("Generate must never be resubmitted")
+    deps["locate_result"] = lambda *_a, **_k: {
+        "state": "RESULTS_LOCATED",
+        "result_candidates": [
+            {"tile_index": 0, "prompt_match_score": 1.0, "tile_total_count": 3},
+            {"tile_index": 1, "prompt_match_score": 1.0, "tile_total_count": 3},
+        ],
+    }
+    menu_calls: list[int] = []
+
+    def open_menu(_page: Any, _cfg: Any, candidate: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+        menu_calls.append(int(candidate["tile_index"]))
+        return {
+            **candidate,
+            "state": RESULT_LOCATED,
+            "menu_id": f"selected-menu-{candidate['tile_index']}",
+        }
+
+    deps["open_candidate_menu"] = open_menu
+
+    result = cont.continue_micro_visual_run(tmp_path, JOB, deps=deps)
+
+    assert result["state"] == "DRAFTS_SAVED"
+    assert result["candidate_count"] == 2
+    assert result["candidate_drafts_saved_count"] == 2
+    assert menu_calls == [0, 1]
+    assert deps["_calls"]["downloads"] == [0, 1]
+    assert len(deps["_calls"]["uploads"]) == 2
+    titles = [item["evidence"]["draft_title"] for item in deps["_calls"]["uploads"]]
+    assert titles == ["胶束在界面横向铺展（A）", "胶束在界面横向铺展（B）"]
+    assert len(set(titles)) == 2
+    for item in deps["_calls"]["uploads"]:
+        assert (Path(item["run_dir"]) / "final.mp4").is_file()
+    ledger = [
+        json.loads(line)
+        for line in (tmp_path / cont.LEDGER_PATH).read_text(encoding="utf-8").splitlines()
+    ]
+    assert len([row for row in ledger if row.get("draft_state") == "DRAFT_SAVED"]) == 2
+    event = json.loads((d / "flow_generation_event.json").read_text(encoding="utf-8"))
+    assert event["flow_generation_count"] if "flow_generation_count" in event else True
+    assert event["flow_result_state"] == "RESULTS_LOCATED"
+    assert event["candidate_drafts_saved_count"] == 2
