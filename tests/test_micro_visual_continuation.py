@@ -241,7 +241,7 @@ def test_happy_path_reaches_draft_saved(tmp_path: Path, monkeypatch: pytest.Monk
     assert (d / "run_result.json").is_file()
 
 
-def test_all_equally_top_matched_results_are_downloaded_and_uploaded_as_separate_drafts(
+def test_all_qualifying_matched_results_are_downloaded_and_uploaded_as_separate_drafts(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = _job(tmp_path)
     (d / "flow_generation_event.json").write_text(json.dumps({
@@ -266,7 +266,7 @@ def test_all_equally_top_matched_results_are_downloaded_and_uploaded_as_separate
         "state": "RESULTS_LOCATED",
         "result_candidates": [
             {"tile_index": 0, "prompt_match_score": 1.0, "tile_total_count": 3},
-            {"tile_index": 1, "prompt_match_score": 1.0, "tile_total_count": 3},
+            {"tile_index": 1, "prompt_match_score": 0.91, "tile_total_count": 3},
         ],
     }
     menu_calls: list[int] = []
