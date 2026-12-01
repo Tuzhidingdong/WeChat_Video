@@ -274,8 +274,9 @@ def continue_micro_visual_run(
             }
 
         if resumed and final_path.is_file():
-            # Preserve the established single-file recovery path when a validated
-            # download already exists; no result-card or browser action is needed.
+            # Preserve the established single-file recovery path when a download
+            # already exists; no result-card or browser action is needed.
+            download_stage = "VIDEO_VALIDATION"
             downloaded_candidates.append({
                 "candidate_index": 1,
                 "candidate_total": 1,
@@ -585,6 +586,8 @@ def continue_micro_visual_run(
         cu._click_draft_list_nav_entry = original_nav
 
     overall_state = DRAFT_SAVED if candidate_total == 1 else "DRAFTS_SAVED"
+    if not resumed:
+        flow_identity = flow_capture.finalize(overall_state)
     flow_identity = dict(flow_identity or {})
     flow_identity.update({
         "flow_generation_status": overall_state,
@@ -664,7 +667,7 @@ def continue_micro_visual_run(
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
     cu._write_json_atomic(run_dir / "run_result.json", record)
-    return _result(overall_state, **record)
+    return {"automatic_publication": False, **record}
 
 def finalize_existing_draft(project_root: Path, job_id: str) -> dict[str, Any]:
     """Finalize an already-saved draft without any upload/save action."""
