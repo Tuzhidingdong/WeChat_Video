@@ -21,8 +21,8 @@ from .micro_visual_download import DownloadCapture, prepare_job_download_dir
 from .micro_visual_flow_guard import guard_before_submit, load_event, load_pending, submission_state
 from .micro_visual_flow_identity import FlowGenerationCapture
 from .micro_visual_flow_result import (
-    PROMPT_MATCH_MIN_SCORE, PROMPT_MATCH_TIE_EPSILON, RESULTS_LOCATED,
-    RESULT_LOCATED, classify_states, download_generation_result,
+    PROMPT_MATCH_MIN_SCORE, RESULTS_LOCATED, RESULT_LOCATED,
+    classify_states, download_generation_result,
     locate_generation_result, open_result_candidate_menu,
 )
 from .micro_visual_plan import prompt_sha256
