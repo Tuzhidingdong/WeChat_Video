@@ -297,7 +297,7 @@ def _locate_expected_prompt_result(
     timeout_seconds: float,
     expected_prompt: str,
 ) -> dict[str, Any]:
-    """Fuzzy-rank every visible result card, then bind the best card's own menu."""
+    """Fuzzy-rank visible cards; retain every candidate tied for the best accepted score."""
     deadline = time.monotonic() + max(1.0, float(timeout_seconds))
     tiles = page.locator(GENERIC_TILE_SELECTOR)
     while time.monotonic() < deadline:
@@ -555,9 +555,10 @@ def locate_generation_result(
 ) -> dict[str, Any]:
     """Find this job's result tile and confirm its card-bound Download menu.
 
-    With an expected prompt, every visible card's Reuse prompt is scored and the
-    highest-confidence candidate is selected. Exact text equality is not required.
-    The selected card's menu is still bound by its explicit accessibility relation.
+    With an expected prompt, every visible card's Reuse prompt is scored.
+    A unique best candidate is returned with its card-bound menu open. If the
+    highest score is tied, every tied top candidate is returned for separate
+    download/upload review; lower-scoring candidates are excluded.
     """
     if expected_prompt:
         return _locate_expected_prompt_result(
