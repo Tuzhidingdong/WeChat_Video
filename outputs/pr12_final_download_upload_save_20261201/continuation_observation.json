@@ -1,0 +1,40 @@
+{
+  "started_at": "2026-12-01T21:19:04",
+  "before_sha": {
+    "flow_generation_event.json": "7c29a0a5214368d8ea6d86ee556aa475ed3274e09df0e83c7b11b8ac5177b105",
+    "micro_visual_plan.json": "1e48cbca2f0e7c762faafdd817f84b61665b45596d53b68900af7030aaf16707",
+    "source_evidence.json": "210e46eaab3a2083509fee885f20336336932750a1b8a78631500a28d07fb77f",
+    "visual_theme_binding.json": "783550dfac087e1b408381b902277cd22c0470429f03ab73f6d104ee42ffbe31",
+    "flow_prompt.txt": "f37c4d9647c3f12ed011ba754c8970958e3b5b8d3ae35a81302a01613267c653",
+    "draft_title.txt": "fbe3d00ef21144f115d3beecc9bc92c0e220547c50222b9797f66643e8899fe9",
+    "jobs.jsonl": "66c696cae1ccf1ae4be898576ce355dc07eb76b1cbd4950a2ab2c02b20fae549"
+  },
+  "generate_clicks": 0,
+  "locate_calls": 1,
+  "download_calls": 0,
+  "upload_calls": 0,
+  "status": "FLOW_SUBMISSION_UNKNOWN",
+  "locate": {
+    "state": "RESULT_NOT_LOCATED",
+    "reason": "top result-card prompt candidates are tied; refusing an arbitrary card; top_candidates=[{'tile_index': 0, 'score': 1.0}, {'tile_index': 1, 'score': 1.0}, {'tile_index': 2, 'score': 0.928929}, {'tile_index': 3, 'score': 0.928929}, {'tile_index': 4, 'score': 0.899622}]"
+  },
+  "result": {
+    "state": "FLOW_SUBMISSION_UNKNOWN",
+    "automatic_publication": false,
+    "job_id": "20261130_100000884_0_micro_visual",
+    "flow_result_state": "RESULT_NOT_LOCATED",
+    "download_state": "NOT_ATTEMPTED",
+    "failure_stage": "FLOW_RESULT",
+    "reason": "existing Flow submission result not located"
+  },
+  "finished_at": "2026-12-01T21:19:18",
+  "after_sha": {
+    "flow_generation_event.json": "dcb92270afbc81a8c42f958381ede817b93b6ec8e93240faf5af1ea6e7e54987",
+    "micro_visual_plan.json": "1e48cbca2f0e7c762faafdd817f84b61665b45596d53b68900af7030aaf16707",
+    "source_evidence.json": "210e46eaab3a2083509fee885f20336336932750a1b8a78631500a28d07fb77f",
+    "visual_theme_binding.json": "783550dfac087e1b408381b902277cd22c0470429f03ab73f6d104ee42ffbe31",
+    "flow_prompt.txt": "f37c4d9647c3f12ed011ba754c8970958e3b5b8d3ae35a81302a01613267c653",
+    "draft_title.txt": "fbe3d00ef21144f115d3beecc9bc92c0e220547c50222b9797f66643e8899fe9",
+    "jobs.jsonl": "f01bef1d5ad6e98cf21383e3b5ee8b0a430b5c010afe0791b9fbdae3dd940abe"
+  }
+}
