@@ -95,9 +95,11 @@ class _MoreOptions:
     def click(self, timeout: int | None = None) -> None:
         self.page.more_clicks.append(self.index)
         # Keep another card's menu visible to prove the opened menu is selected
-        # through aria-labelledby, not through page-wide menu ordering.
+        # through aria-labelledby, not through page-wide menu ordering. The
+        # historical menu belongs to a different trigger; two visible menus
+        # claiming the same trigger would correctly be treated as ambiguous.
         self.page.menus = [
-            _Menu("historical-menu", "more-options-0"),
+            _Menu("historical-menu", "more-options-historical"),
             _Menu(f"selected-menu-{self.index}", f"more-options-{self.index}"),
         ]
 
