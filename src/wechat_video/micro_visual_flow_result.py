@@ -18,6 +18,7 @@ from .micro_visual_download import _sha256
 RESULT_TILE_SELECTOR = 'flow-grid-tile-container[aria-label="Create microscopic video with text"]'
 GENERIC_TILE_SELECTOR = 'flow-grid-tile-container'
 RESULT_LOCATED = "RESULT_LOCATED"
+RESULTS_LOCATED = "RESULTS_LOCATED"
 RESULT_NOT_LOCATED = "RESULT_NOT_LOCATED"
 DOWNLOAD_SUCCESS = "DOWNLOAD_SUCCESS"
 DOWNLOAD_FAILED = "DOWNLOAD_FAILED"
@@ -357,16 +358,41 @@ def _locate_expected_prompt_result(
                 f"top_candidates={top_scores}"
             ),
         }
-    if (
-        len(ranked) > 1
-        and abs(best_score - float(ranked[1]["score"])) <= PROMPT_MATCH_TIE_EPSILON
-    ):
+    tied_top = [
+        item for item in ranked
+        if abs(best_score - float(item["score"])) <= PROMPT_MATCH_TIE_EPSILON
+    ]
+    if len(tied_top) > 1:
+        # The user explicitly prefers reviewing every equally strong result over
+        # having the program guess. Keep only candidates tied at the best score;
+        # lower-scoring lookalikes are not included in the batch.
+        tied_top = sorted(tied_top, key=lambda item: item["index"])
         return {
-            "state": RESULT_NOT_LOCATED,
+            "state": RESULTS_LOCATED,
             "reason": (
-                "top result-card prompt candidates are tied; refusing an arbitrary card; "
-                f"top_candidates={top_scores}"
+                "multiple result cards share the highest accepted prompt score; "
+                "all tied top candidates will be processed as separate drafts"
             ),
+            "tile_selector": GENERIC_TILE_SELECTOR,
+            "tile_total_count": count,
+            "prompt_match_method": "normalized_sequence_and_char_trigram",
+            "prompt_match_score": best_score,
+            "prompt_match_threshold": PROMPT_MATCH_MIN_SCORE,
+            "prompt_candidate_count": len(candidates),
+            "prompt_top_candidates": top_scores,
+            "result_candidates": [
+                {
+                    "tile_index": int(item["index"]),
+                    "prompt_match_score": float(item["score"]),
+                    "prompt_match_threshold": PROMPT_MATCH_MIN_SCORE,
+                    "prompt_match_method": "normalized_sequence_and_char_trigram",
+                    "prompt_candidate_count": len(candidates),
+                    "tile_total_count": count,
+                    "candidate_rank": rank,
+                    "candidate_total": len(tied_top),
+                }
+                for rank, item in enumerate(tied_top, start=1)
+            ],
         }
 
     matched_index = int(best["index"])
@@ -415,6 +441,108 @@ def _locate_expected_prompt_result(
         "prompt_match_threshold": PROMPT_MATCH_MIN_SCORE,
         "prompt_candidate_count": len(candidates),
         "prompt_top_candidates": top_scores,
+        "tile_total_count": count,
+        "candidate_rank": 1,
+        "candidate_total": 1,
+    }
+
+
+def open_result_candidate_menu(
+    page: Any,
+    config: dict[str, Any],
+    candidate: dict[str, Any],
+    *,
+    expected_prompt: str,
+) -> dict[str, Any]:
+    """Revalidate one tied candidate, then open only that card's Download menu."""
+    try:
+        tile_index = int(candidate["tile_index"])
+        expected_tile_count = int(candidate.get("tile_total_count") or 0)
+        expected_score = float(candidate.get("prompt_match_score") or 0.0)
+    except (KeyError, TypeError, ValueError):
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": "candidate is missing a valid tile index or prompt score",
+        }
+
+    tiles = page.locator(GENERIC_TILE_SELECTOR)
+    tile_count = int(tiles.count())
+    if tile_index < 0 or tile_index >= tile_count or (
+        expected_tile_count and tile_count != expected_tile_count
+    ):
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": (
+                "result grid changed after candidate ranking; "
+                f"expected_tiles={expected_tile_count}; actual_tiles={tile_count}"
+            ),
+        }
+
+    textbox_selector = "[role='textbox'][aria-label='What do you want to create?']"
+    try:
+        tile = tiles.nth(tile_index)
+        tile.hover(timeout=8000)
+        page.wait_for_timeout(200)
+        tile.get_by_role("button", name="Reuse prompt").click(timeout=8000)
+        page.wait_for_timeout(300)
+        box = page.locator(textbox_selector)
+        candidate_prompt = str(box.first.inner_text() or "").strip()
+        current_score = _prompt_similarity(expected_prompt, candidate_prompt)
+    except Exception as exc:  # noqa: BLE001 - a changed card must not be guessed
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": f"could not revalidate tied result card {tile_index}: {exc}",
+        }
+
+    if (
+        current_score < PROMPT_MATCH_MIN_SCORE
+        or abs(current_score - expected_score) > PROMPT_MATCH_TIE_EPSILON
+    ):
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": (
+                f"candidate card {tile_index} changed after ranking; "
+                f"ranked_score={expected_score:.6f}; current_score={current_score:.6f}"
+            ),
+        }
+
+    try:
+        # Reacquire the tile after Reuse prompt updates the composer DOM.
+        tile = page.locator(GENERIC_TILE_SELECTOR).nth(tile_index)
+        tile.hover(timeout=8000)
+        menu_button = tile.locator('button[aria-label="More options"]')
+        if menu_button.count() != 1 or not menu_button.first.is_visible():
+            return {
+                "state": RESULT_NOT_LOCATED,
+                "reason": f"tied result card {tile_index} has no unique visible More options control",
+            }
+        menu_button = menu_button.first
+        menu_button.click(timeout=8000)
+        bound_menu, bound_menu_id = _wait_for_menu_for_trigger(
+            page,
+            menu_button,
+            timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+        )
+        _wait_for_scoped_menu_item(
+            bound_menu,
+            "Download",
+            timeout_ms=int(config.get("download_menu_item_timeout_ms", 5000)),
+            label="Download",
+        )
+    except Exception as exc:  # noqa: BLE001 - retain strict card/menu association
+        return {
+            "state": RESULT_NOT_LOCATED,
+            "reason": f"candidate card {tile_index} menu could not be safely bound: {exc}",
+        }
+
+    return {
+        **candidate,
+        "state": RESULT_LOCATED,
+        "tile_selector": GENERIC_TILE_SELECTOR,
+        "tile_aria": tile.get_attribute("aria-label"),
+        "menu_id": bound_menu_id,
+        "download_menu_item": "Download",
+        "menu_scope": "trigger_aria_relationship",
     }
 
 
