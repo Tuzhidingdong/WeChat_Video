@@ -109,13 +109,30 @@ def _collect_result_candidates(located: dict[str, Any]) -> list[dict[str, Any]]:
     candidates = located.get("result_candidates")
     if not isinstance(candidates, list) or len(candidates) < 2:
         raise ContinuationError("multi-result locator returned fewer than two candidates")
-    scores = [float(item.get("prompt_match_score") or 0.0) for item in candidates]
-    best = max(scores)
-    if best < PROMPT_MATCH_MIN_SCORE or any(
-        abs(score - best) > PROMPT_MATCH_TIE_EPSILON for score in scores
-    ):
-        raise ContinuationError("multi-result batch is not an accepted top-score tie")
-    return [dict(item) for item in candidates]
+    normalized: list[dict[str, Any]] = []
+    seen_tile_indices: set[int] = set()
+    expected_tile_counts: set[int] = set()
+    for item in candidates:
+        if not isinstance(item, dict):
+            raise ContinuationError("multi-result batch contains a malformed candidate")
+        try:
+            tile_index = int(item["tile_index"])
+            tile_total_count = int(item["tile_total_count"])
+            score = float(item["prompt_match_score"])
+        except (KeyError, TypeError, ValueError):
+            raise ContinuationError("multi-result candidate is missing its tile index/count/score")
+        if tile_index < 0 or tile_total_count < 1 or tile_index >= tile_total_count:
+            raise ContinuationError("multi-result candidate has an invalid tile index")
+        if not (PROMPT_MATCH_MIN_SCORE <= score <= 1.0):
+            raise ContinuationError("multi-result candidate is below threshold or has an invalid score")
+        if tile_index in seen_tile_indices:
+            raise ContinuationError("multi-result batch contains a duplicate tile index")
+        seen_tile_indices.add(tile_index)
+        expected_tile_counts.add(tile_total_count)
+        normalized.append(dict(item))
+    if len(expected_tile_counts) != 1:
+        raise ContinuationError("multi-result candidates were ranked against different result grids")
+    return sorted(normalized, key=lambda item: int(item["tile_index"]))
 
 
 def _candidate_title(base_title: str, ordinal: int, config: dict[str, Any]) -> str:
