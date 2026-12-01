@@ -341,7 +341,7 @@ def test_download_fails_closed_when_active_menu_has_duplicate_original_size_item
         )
     assert exc.value.state == DOWNLOAD_FAILED
     assert page.clicks == ["Download"]
-    assert "page_exact_role_matches" in str(exc.value)
+    assert "visible_match_count=2" in str(exc.value)
 
 
 def test_download_fails_closed_without_browser_download_event(tmp_path: Path) -> None:
