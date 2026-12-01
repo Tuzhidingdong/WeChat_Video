@@ -6,9 +6,11 @@ from typing import Any
 from wechat_video.micro_visual_flow_result import (
     GENERIC_TILE_SELECTOR,
     RESULT_LOCATED,
+    RESULTS_LOCATED,
     RESULT_NOT_LOCATED,
     _prompt_similarity,
     locate_generation_result,
+    open_result_candidate_menu,
 )
 
 
@@ -221,14 +223,32 @@ def test_locator_fails_closed_when_all_prompt_scores_are_too_low() -> None:
     assert page.more_clicks == []
 
 
-def test_locator_fails_closed_on_exactly_tied_top_candidates() -> None:
+def test_locator_returns_all_equally_best_candidates_for_review() -> None:
     candidate = EXPECTED.replace("colloidal micelles", "colloidal micellar assemblies")
-    page = _Page([candidate, candidate])
+    weaker = EXPECTED.replace("colloidal micelles", "metallic flakes")
+    page = _Page([candidate, candidate, weaker])
 
     result = locate_generation_result(
         page, {}, timeout_seconds=1, expected_prompt=EXPECTED
     )
 
-    assert result["state"] == RESULT_NOT_LOCATED
-    assert "tied" in result["reason"]
+    assert result["state"] == RESULTS_LOCATED
+    assert len(result["result_candidates"]) == 2
+    assert [item["tile_index"] for item in result["result_candidates"]] == [0, 1]
+    assert all(
+        item["prompt_match_score"] >= item["prompt_match_threshold"]
+        for item in result["result_candidates"]
+    )
+    assert result["prompt_top_candidates"][0]["tile_index"] == 0
     assert page.more_clicks == []
+
+    opened = [
+        open_result_candidate_menu(page, {}, item, expected_prompt=EXPECTED)
+        for item in result["result_candidates"]
+    ]
+    assert all(item["state"] == RESULT_LOCATED for item in opened)
+    assert [item["tile_index"] for item in opened] == [0, 1]
+    assert [item["menu_id"] for item in opened] == [
+        "selected-menu-0", "selected-menu-1"
+    ]
+    assert page.more_clicks == [0, 1]
