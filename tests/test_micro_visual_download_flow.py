@@ -53,6 +53,10 @@ class _FakeItems:
     def nth(self, index: int) -> Any:
         return self.items[index]
 
+    @property
+    def first(self) -> Any:
+        return self.items[0]
+
 
 class _FakeMenu:
     def __init__(
