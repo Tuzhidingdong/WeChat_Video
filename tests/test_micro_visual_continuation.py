@@ -249,6 +249,7 @@ def test_all_equally_top_matched_results_are_downloaded_and_uploaded_as_separate
         "flow_prompt_sha256": prompt_sha256(PROMPT.strip()),
         "flow_generation_timestamp": "2026-11-28T22:00:00",
         "flow_model": "Omni Flash 1.2", "flow_duration": 15,
+        "flow_generation_count": 1,
         "flow_generation_status": "FAILED",
     }), encoding="utf-8")
     monkeypatch.setattr(cont, "load_flow_config", lambda _r: {
@@ -299,6 +300,6 @@ def test_all_equally_top_matched_results_are_downloaded_and_uploaded_as_separate
     ]
     assert len([row for row in ledger if row.get("draft_state") == "DRAFT_SAVED"]) == 2
     event = json.loads((d / "flow_generation_event.json").read_text(encoding="utf-8"))
-    assert event["flow_generation_count"] if "flow_generation_count" in event else True
+    assert event["flow_generation_count"] == 1
     assert event["flow_result_state"] == "RESULTS_LOCATED"
     assert event["candidate_drafts_saved_count"] == 2
