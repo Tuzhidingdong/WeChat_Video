@@ -358,20 +358,22 @@ def _locate_expected_prompt_result(
                 f"top_candidates={top_scores}"
             ),
         }
-    tied_top = [
+    accepted_candidates = [
         item for item in ranked
-        if abs(best_score - float(item["score"])) <= PROMPT_MATCH_TIE_EPSILON
+        if float(item["score"]) >= PROMPT_MATCH_MIN_SCORE
     ]
-    if len(tied_top) > 1:
-        # The user explicitly prefers reviewing every equally strong result over
-        # having the program guess. Keep only candidates tied at the best score;
-        # lower-scoring lookalikes are not included in the batch.
-        tied_top = sorted(tied_top, key=lambda item: item["index"])
+    if len(accepted_candidates) > 1:
+        # The user explicitly prefers reviewing every sufficiently matching
+        # result rather than having the program choose one. Include every card
+        # that clears the minimum threshold, not only cards tied for first.
+        accepted_candidates = sorted(
+            accepted_candidates, key=lambda item: item["index"]
+        )
         return {
             "state": RESULTS_LOCATED,
             "reason": (
-                "multiple result cards share the highest accepted prompt score; "
-                "all tied top candidates will be processed as separate drafts"
+                "all result cards meeting the prompt similarity threshold "
+                "will be processed as separate drafts for manual review"
             ),
             "tile_selector": GENERIC_TILE_SELECTOR,
             "tile_total_count": count,
@@ -379,6 +381,7 @@ def _locate_expected_prompt_result(
             "prompt_match_score": best_score,
             "prompt_match_threshold": PROMPT_MATCH_MIN_SCORE,
             "prompt_candidate_count": len(candidates),
+            "accepted_candidate_count": len(accepted_candidates),
             "prompt_top_candidates": top_scores,
             "result_candidates": [
                 {
@@ -389,9 +392,9 @@ def _locate_expected_prompt_result(
                     "prompt_candidate_count": len(candidates),
                     "tile_total_count": count,
                     "candidate_rank": rank,
-                    "candidate_total": len(tied_top),
+                    "candidate_total": len(accepted_candidates),
                 }
-                for rank, item in enumerate(tied_top, start=1)
+                for rank, item in enumerate(accepted_candidates, start=1)
             ],
         }
 
