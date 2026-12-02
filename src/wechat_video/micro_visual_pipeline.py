@@ -164,8 +164,8 @@ def run_literature_micro_visual(
         })
         return _result(state, reason=str(exc))
 
-    # Phase 1-2: reuse the second BAT's discover_upstream_literature_runs()
-    # through prepare_article_summary(). No active collection launcher exists.
+    # Phase 1-2: consume the fresh Antigravity browser capture of the official
+    # public-account homepage. BAT 3 must not read WeChat_control daily_runs.
     try:
         source_kwargs: dict[str, Any] = {"published_date": published_date}
         if run_id is not None:
@@ -184,12 +184,15 @@ def run_literature_micro_visual(
 
     selected_article = dict(prepared.get("selected_article") or {})
     acquisition = {
-        "state": "LOCAL_DAILY_RUNS_ONLY",
-        "acquisition_mode": "reused_local",
+        "state": "ANTIGRAVITY_PUBLIC_ACCOUNT_CAPTURE",
+        "acquisition_mode": "antigravity_browser_homepage",
         "run_id": selected_article.get("run_id"),
         "source_root": selected_article.get("source_root"),
         "slot1_path": selected_article.get("slot1_path"),
         "slot1_sha256": selected_article.get("slot1_sha256"),
+        "account_home_url": selected_article.get("account_home_url"),
+        "canonical_url": selected_article.get("canonical_url"),
+        "captured_at": selected_article.get("captured_at"),
     }
 
     candidates = deps["find_candidate_summaries"](
