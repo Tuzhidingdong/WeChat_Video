@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import channels_uploader as cu, daily_pipelines, antigravity_article_source
+from . import daily_pipelines, antigravity_article_source
 from .article_source import load_article_package
 from .micro_visual_content_adapter import adapt_micro_visual_content
 from .micro_visual_content_summary import (
