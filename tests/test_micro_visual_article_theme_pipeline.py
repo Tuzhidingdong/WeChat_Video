@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +11,7 @@ from wechat_video import micro_visual_pipeline as pipeline
 from wechat_video.micro_visual_content_summary import generate_content_only_summary
 from wechat_video.micro_visual_article_source import find_fresh_summary_candidates
 from wechat_video.micro_visual_plan import build_micro_visual_spec
-from wechat_video.micro_visual_summary_source import select_sentence
+from wechat_video.micro_visual_summary_source import select_title
 from wechat_video.micro_visual_theme import (
     VisualThemeError, compile_visual_prompt, extract_visual_theme,
 )
@@ -29,6 +28,34 @@ CONFIG = {
     "model": "Omni Flash 1.2", "duration_seconds": 15, "aspect_ratio": "9:16",
     "resolution": "720p", "output_count": 1, "stop_before_flow_submit": True,
 }
+
+
+def _write_content_brief(path: Path) -> None:
+    legacy = json.loads(PLANNER_SUMMARY.read_text(encoding="utf-8"))
+    claims = [
+        {
+            "claim_id": str(item["claim_id"]),
+            "statement": str(item["statement"]),
+            "source_excerpt": str(item["source_excerpt"]),
+        }
+        for item in legacy["claims"]
+    ]
+    first = claims[0]["claim_id"]
+    second = claims[1]["claim_id"] if len(claims) > 1 else first
+    brief = {
+        "schema_version": 2,
+        "content_type": "micro_visual_content",
+        "article_id": legacy["article_id"],
+        "source_article_sha256": legacy["source_article_sha256"],
+        "core_thesis": legacy.get("core_thesis") or claims[0]["statement"],
+        "thesis_claim_ids": [first],
+        "claims": claims,
+        "title_candidates": [
+            {"title_id": "T1", "title": "复合胶束横向铺展", "claim_ids": [first, second]},
+            {"title_id": "T2", "title": "介孔薄膜界面组装", "claim_ids": [first]},
+        ],
+    }
+    path.write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _field(text: str) -> dict[str, Any]:
@@ -84,7 +111,7 @@ def _runner_from_article(subject: str, action: str, environment: str):
 
 def test_theme_extraction_reads_real_summary_and_article(tmp_path: Path) -> None:
     summary = tmp_path / "summary.json"
-    shutil.copy2(PLANNER_SUMMARY, summary)
+    _write_content_brief(summary)
     runner, observed = _runner_from_article(
         "composite micelles", "spread laterally", "along an emulsion droplet interface"
     )
@@ -102,7 +129,7 @@ def test_theme_extraction_reads_real_summary_and_article(tmp_path: Path) -> None
 
 def test_stage_a_failure_blocks_and_stage_b_requires_stage_a(tmp_path: Path) -> None:
     summary = tmp_path / "summary.json"
-    shutil.copy2(PLANNER_SUMMARY, summary)
+    _write_content_brief(summary)
 
     def failing_runner(*_a: object, **_k: object) -> None:
         raise VisualThemeError("theme extraction failed")
@@ -139,7 +166,7 @@ def test_prompt_changes_with_article_theme_but_keeps_fixed_constraints() -> None
 
 def test_final_flow_prompt_uses_stage_b_theme_not_fixed_template(tmp_path: Path) -> None:
     summary_path = tmp_path / "planner_summary.json"
-    shutil.copy2(PLANNER_SUMMARY, summary_path)
+    _write_content_brief(summary_path)
     summary_root = tmp_path / "outputs" / "mv1"
     summary_run_dir = generate_content_only_summary(
         ROOT, article_dir=ARTICLE_DIR, summary_path=summary_path,
@@ -174,10 +201,10 @@ def test_final_flow_prompt_uses_stage_b_theme_not_fixed_template(tmp_path: Path)
         "find_candidate_summaries": lambda root, *, input_root: find_fresh_summary_candidates(
             root, input_root=input_root
         ),
-        "select_sentence": select_sentence,
+        "select_title": select_title,
         "extract_visual_theme": theme_dep,
         "compile_visual_prompt": compile_visual_prompt,
-        "dedup_used_keys": lambda _root: {"sentence": set(), "visual_prompt": set(), "scene_recipe": set()},
+        "dedup_used_keys": lambda _root: {"title": set(), "visual_prompt": set(), "scene_recipe": set()},
         "record_dedup": lambda *_a, **_k: None,
     }
     result = pipeline.run_literature_micro_visual(

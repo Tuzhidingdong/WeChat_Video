@@ -26,7 +26,7 @@ def test_config_and_deps_contain_no_active_collection_entry() -> None:
     )
     for key in forbidden:
         assert key not in config
-    assert config["stop_before_flow_submit"] is True
+    assert config["stop_before_flow_submit"] is False
     deps = pipeline._default_deps()
     assert "acquire_upstream" not in deps
     assert "submit" in deps  # only used when the stop flag is disabled
@@ -53,9 +53,10 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
     }
     evidence = {
         "article_id": "100000764_0", "source_article_sha256": "b" * 64,
-        "selected_sentence": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
-        "draft_title": "液滴在多孔薄膜表面缓慢铺展并形成介孔结构。",
-        "draft_title_sha256": "c" * 64, "selected_sentence_sha256": "d" * 64,
+        "selected_title": "液滴薄膜铺展",
+        "draft_title": "液滴薄膜铺展",
+        "draft_title_sha256": "c" * 64, "selected_title_sha256": "d" * 64,
+        "title_candidate_id": "T1", "selected_title_source": "title_candidates:T1",
         "claim_ids": ["c1"], "source_excerpt": "原始文本",
         "source_excerpt_references": [{"claim_id": "c1", "source_excerpt": "原始文本"}],
     }
@@ -68,8 +69,17 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
             "planner_summary_path": str(tmp_path / "summary" / "summary.json"),
             "discovery": {},
         },
-        "find_candidate_summaries": lambda *_a, **_k: [{}],
-        "select_sentence": lambda *_a, **_k: evidence,
+        "find_candidate_summaries": lambda *_a, **_k: [{
+            "summary": {
+                "title_candidates": [
+                    {"title_id": "T1", "title": "液滴薄膜铺展", "claim_ids": ["c1"]},
+                ],
+            },
+            "claim_index": {
+                "c1": {"statement": "液滴薄膜铺展", "source_excerpt": "原始文本"},
+            },
+        }],
+        "select_title": lambda *_a, **_k: evidence,
         "extract_visual_theme": lambda *_a, **_k: {
             "candidates": [],
             "selected": {"subject": "suspended droplets", "action": "drift and gather",
@@ -83,7 +93,7 @@ def test_prepare_only_stops_before_any_browser_or_flow_call(tmp_path: Path) -> N
             "Generate the video once in a single pass. Do not extend. "
             "Instrumental music only. No human voice."
         ),
-        "dedup_used_keys": lambda _root: {"sentence": set(), "visual_prompt": set(), "scene_recipe": set()},
+        "dedup_used_keys": lambda _root: {"title": set(), "visual_prompt": set(), "scene_recipe": set()},
         "record_dedup": lambda *_a, **_k: None,
         "ensure_session": sentinel("flow_session"),
         "browser": sentinel("flow_browser"),
@@ -181,11 +191,16 @@ def test_failed_generation_event_keeps_generation_id(tmp_path: Path) -> None:
     capture = _capture(page, tmp_path)
     capture.install()
     capture.capture("SUBMITTED")
-    final = capture.finalize("BLOCKED_FLOW_DOWNLOAD", error="Audio generation failed")
+    final = capture.finalize(
+        "BLOCKED_FLOW_DOWNLOAD",
+        error="Audio generation failed",
+        failure_stage="FLOW_PLATFORM",
+    )
     event = json.loads((tmp_path / "job" / EVENT_NAME).read_text(encoding="utf-8"))
     assert event["flow_generation_id"] == GENERATION_ID
     assert event["flow_generation_status"] == "BLOCKED_FLOW_DOWNLOAD"
     assert event["flow_platform_error"] == "Audio generation failed"
+    assert event["workflow_error"] is None
     assert final["generation_id_capture_status"] == "captured"
 
 

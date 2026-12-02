@@ -20,12 +20,12 @@ def _evidence() -> dict[str, Any]:
     return {
         "article_id": "100000884_0",
         "source_article_sha256": "a" * 64,
-        "selected_sentence": TITLE,
+        "selected_title": TITLE,
         "draft_title": TITLE,
         "draft_title_sha256": "d" * 64,
         "selected_title_sha256": "d" * 64,
-        "selected_text_source": "speech_units[1].spoken_text",
-        "selected_sentence_sha256": "d" * 64,
+        "selected_title_source": "title_candidates:T1",
+        "title_candidate_id": "T1",
         "claim_ids": ["C4"],
         "source_excerpt": "原文证据摘录",
         "source_excerpt_references": [{"claim_id": "C4", "source_excerpt": "原文证据摘录"}],
@@ -93,11 +93,27 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     filled: list[tuple[str, str]] = []
 
     monkeypatch.setattr(cu, "_load_config", lambda root: ({
-        "account_name": "成核生长", "title_min_chars": 6, "title_max_chars": 16,
+        "account_name": "成核生长", "account_id": "test-account-id",
+        "title_min_chars": 6, "title_max_chars": 16,
         "description_max_chars": 1000,
         "create_url": "https://channels.weixin.qq.com/platform/post/create",
     }, {}))
-    monkeypatch.setattr(adapter, "load_flow_config", lambda root: {"_uploader_config_override": None})
+    uploader_override = {
+        "edge_profile_dir": "existing-uploader-profile",
+        "session_file": "existing-uploader-session.json",
+        "reuse_existing_only": True,
+    }
+    monkeypatch.setattr(
+        adapter, "load_flow_config",
+        lambda root: {"_uploader_config_override": uploader_override},
+    )
+    monkeypatch.setattr(
+        adapter, "_resolve_uploader_session",
+        lambda root, cfg, override: (
+            lifecycle_order.append("reuse_existing_session")
+            or ({"edge_pid": 20220}, "ws://existing-uploader")
+        ),
+    )
     monkeypatch.setattr(cu, "_resolve_upload_job_identity", lambda root, cfg, sid: (sid, 1))
     monkeypatch.setattr(cu, "_job_path", lambda root, cfg, jid: tmp_path / f"{jid}.json")
     monkeypatch.setattr(cu, "_save_job", lambda path, record: None)
@@ -126,9 +142,27 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
         "upload_complete": False,
     })
     monkeypatch.setattr(adapter, "_require_bound_page", lambda binding, sel: binding["page"])
+    lifecycle_order: list[str] = []
     monkeypatch.setattr(
         adapter, "restart_upload_browser",
-        lambda root, cfg, override: {"closed_pids": [], "new_pid": None, "websocket": "ws"},
+        lambda root, cfg, override: (
+            lifecycle_order.append("restart")
+            or {"closed_pids": [], "new_pid": None, "websocket": "ws"}
+        ),
+    )
+    identity_checks: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        adapter, "verify_uploader_identity",
+        lambda root, config_override=None: (
+            lifecycle_order.append("identity_recheck")
+            or identity_checks.append({"root": root, "config_override": config_override})
+            or {
+                "verified": True,
+                "account_name": "成核生长",
+                "account_id": "test-account-id",
+                "reason": "identity_confirmed_on_platform_home",
+            }
+        ),
     )
     monkeypatch.setattr(
         adapter, "_select_video_file_once",
@@ -148,3 +182,6 @@ def test_uploader_fills_actual_title_field(monkeypatch, tmp_path: Path) -> None:
     assert filled == [("title_input", TITLE), ("description_input", TITLE)]
     assert set_video_calls == []  # existing uploaded video was reused
     assert result["verified_draft"]["title"] == TITLE
+    assert len(identity_checks) == 1
+    assert identity_checks[0]["config_override"] == uploader_override
+    assert lifecycle_order == ["identity_recheck", "reuse_existing_session"]

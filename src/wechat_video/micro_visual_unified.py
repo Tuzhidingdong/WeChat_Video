@@ -37,7 +37,9 @@ MANUAL_BLOCK_STATES = {
 # Ledger-only records from stages that never created a job directory.
 PRE_JOB_STATES = {
     "CONFIG_FAILURE", "BLOCKED_ARTICLE_SOURCE", "SKIPPED_NO_NEW_ARTICLE",
-    "SKIPPED_NO_ELIGIBLE_SUMMARY", "SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE",
+    "SKIPPED_NO_ELIGIBLE_SUMMARY", "SKIPPED_NO_VISUALLY_SUITABLE_TITLE",
+    # Legacy records created before the title-candidate contract existed.
+    "SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE",
     # Legacy records created before a production job directory existed.
     "STOPPED_AFTER_ARTICLE_SUMMARY", "BLOCKED_UPSTREAM_ACQUISITION",
 }

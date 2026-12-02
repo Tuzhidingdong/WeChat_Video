@@ -67,6 +67,7 @@ class _PW:
 
 
 def _install(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     home_text: str,
     create_text: str,
@@ -82,19 +83,49 @@ def _install(
         "platform_url": HOME, "create_url": CREATE,
         "ui_ready_timeout_seconds": 15,
     }
+    profile_dir = tmp_path / "authenticated-profile"
+    session_file = tmp_path / "authenticated-session.json"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    session_file.write_text("{}", encoding="utf-8")
+    config_override = {
+        "edge_profile_dir": str(profile_dir),
+        "session_file": str(session_file),
+        "reuse_existing_only": True,
+    }
 
     def fake_load(_root: Path):
         return config, {}
 
-    def fake_session(_root: Path, **kwargs: Any):
-        calls.append("session:" + str(kwargs.get("open_url")))
+    def fake_read_json(_path: Path):
+        return {"headless": False}
+
+    def fake_validate_existing(
+        _root: Path,
+        effective_config: dict[str, Any],
+        saved_session: Path,
+        saved_profile: Path,
+        *,
+        expected_headless: bool,
+    ):
+        # Model a valid, already-running browser session. The test exercises
+        # the real reuse-only resolver and identity checks, not launch fallback.
+        assert effective_config["reuse_existing_only"] is True
+        assert saved_session == session_file
+        assert saved_profile == profile_dir.resolve()
+        assert expected_headless is False
+        calls.append("session:" + str(effective_config["platform_url"]))
         return {"edge_pid": 4242}, "ws"
 
     def fake_connect(_ws: Any):
         return _PW(), object(), context
 
     monkeypatch.setattr(adapter.cu, "_load_config", fake_load)
-    monkeypatch.setattr(adapter.cu, "ensure_edge_session", fake_session)
+    monkeypatch.setattr(adapter.cu, "_read_json", fake_read_json)
+    monkeypatch.setattr(adapter.cu, "_validate_existing_session", fake_validate_existing)
+    monkeypatch.setattr(
+        adapter.cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("identity preflight must never launch a new Edge window"),
+    )
     monkeypatch.setattr(adapter.cu, "_connect_playwright", fake_connect)
     monkeypatch.setattr(adapter.cu, "_login_required_hint", lambda _p: hint)
     counter = {"n": 0}
@@ -116,8 +147,15 @@ def _install(
 
 
 def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **kwargs: Any):
-    page, context, calls = _install(monkeypatch, **kwargs)
-    result = adapter.verify_uploader_identity(tmp_path)
+    page, context, calls = _install(tmp_path, monkeypatch, **kwargs)
+    result = adapter.verify_uploader_identity(
+        tmp_path,
+        config_override={
+            "edge_profile_dir": str(tmp_path / "authenticated-profile"),
+            "session_file": str(tmp_path / "authenticated-session.json"),
+            "reuse_existing_only": True,
+        },
+    )
     return result, page, context, calls
 
 
@@ -202,15 +240,21 @@ def test_create_page_failure_blocks_after_home_success(tmp_path: Path, monkeypat
 
 def test_missing_config_id_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     page, context, _ = _install(
-        monkeypatch, f"{NAME}\n{CHANNELS_ID}", "短标题"
+        tmp_path, monkeypatch, f"{NAME}\n{CHANNELS_ID}", "短标题"
     )
-    original = adapter.cu._load_config
 
     def no_id(_root: Path):
         return {"account_name": NAME, "platform_url": HOME, "create_url": CREATE}, {}
 
     monkeypatch.setattr(adapter.cu, "_load_config", no_id)
-    result = adapter.verify_uploader_identity(tmp_path)
+    result = adapter.verify_uploader_identity(
+        tmp_path,
+        config_override={
+            "edge_profile_dir": str(tmp_path / "authenticated-profile"),
+            "session_file": str(tmp_path / "authenticated-session.json"),
+            "reuse_existing_only": True,
+        },
+    )
     assert result["verified"] is False
     assert result["reason"] == "account_identity_not_configured"
     assert context.new_page_calls == 0

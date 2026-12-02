@@ -10,6 +10,7 @@ import pytest
 from wechat_video import micro_visual_continuation as cont
 from wechat_video import micro_visual_unified as unified
 from wechat_video.micro_visual_plan import prompt_sha256
+from wechat_video.micro_visual_summary_source import title_key
 
 PROMPT = "Create one 15 second 9:16 video.\nOne continuous microscopic shot: micelles spread.\n"
 TITLE = "盐效应与界面离子调控"
@@ -23,13 +24,37 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
     sha = prompt_sha256(PROMPT.strip())
     summary_dir = root / "outputs" / "summary-run"
     summary_dir.mkdir(parents=True, exist_ok=True)
+    summary = {
+        "schema_version": 2,
+        "content_type": "micro_visual_content",
+        "article_id": "100000884_0",
+        "source_article_sha256": "a" * 64,
+        "core_thesis": "胶束在界面横向铺展。",
+        "thesis_claim_ids": ["C1"],
+        "claims": [{"claim_id": "C1", "statement": "胶束在界面横向铺展。",
+                   "source_excerpt": "原文摘录"}],
+        "title_candidates": [{"title_id": "T1", "title": TITLE, "claim_ids": ["C1"]}],
+    }
     (summary_dir / "summary.json").write_text(
-        json.dumps({"channels_title": TITLE}, ensure_ascii=False), encoding="utf-8")
+        json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+    summary_sha = __import__("hashlib").sha256(
+        (summary_dir / "summary.json").read_bytes()
+    ).hexdigest()
+    (summary_dir / "article_summary_manifest.json").write_text(json.dumps({
+        "schema_version": 2, "content_type": "micro_visual_content",
+        "summary_type": "micro_visual_content_only", "run_id": "mv-frozen",
+        "article_id": "100000884_0", "source_article_sha256": "a" * 64,
+        "summary_sha256": summary_sha,
+    }), encoding="utf-8")
+    (summary_dir / "content_qa_report.json").write_text(json.dumps({
+        "status": "PASS", "run_id": "mv-frozen",
+        "source_article_sha256_matched": True,
+    }), encoding="utf-8")
     (d / "micro_visual_plan.json").write_text(json.dumps({
-        "job_id": job, "draft_title": "一个超过十六字的摘要句子不适合作为草稿标题使用",
+        "job_id": job, "draft_title": TITLE,
+        "draft_title_source": "title_candidates:T1",
     }, ensure_ascii=False), encoding="utf-8")
-    (d / "draft_title.txt").write_text(
-        "一个超过十六字的摘要句子不适合作为草稿标题使用\n", encoding="utf-8")
+    (d / "draft_title.txt").write_text(TITLE + "\n", encoding="utf-8")
     (d / "flow_prompt.txt").write_text(PROMPT, encoding="utf-8")
     (d / "visual_theme_binding.json").write_text(json.dumps({
         "job_id": job, "run_id": "mv-frozen", "article_id": "100000884_0",
@@ -38,7 +63,9 @@ def _setup(root: Path, job: str = "job-1", *, state: str = "STOPPED_BEFORE_FLOW_
     }, ensure_ascii=False), encoding="utf-8")
     (d / "source_evidence.json").write_text(json.dumps({
         "article_id": "100000884_0", "source_article_sha256": "a" * 64,
-        "selected_sentence_sha256": "b" * 64, "claim_ids": ["C1"],
+        "selected_title": TITLE,
+        "selected_title_sha256": title_key("100000884_0", "a" * 64, TITLE),
+        "title_candidate_id": "T1", "claim_ids": ["C1"],
         "source_excerpt": "原文摘录", "source_excerpt_references": [],
     }, ensure_ascii=False), encoding="utf-8")
     if event:

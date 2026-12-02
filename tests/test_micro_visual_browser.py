@@ -46,6 +46,71 @@ def test_flow_headless_mode_does_not_add_minimize_flag(tmp_path: Path) -> None:
     assert edge["start_minimized"] is False
 
 
+def test_flow_existing_session_is_attached_without_launching_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = (tmp_path / "existing-flow-profile").resolve()
+    session_path = tmp_path / "existing-flow-session.json"
+    session_path.write_text("{}", encoding="utf-8")
+    config = _flow_config(tmp_path)
+    config.update({
+        "reuse_existing_only": True,
+        "_flow_profile": profile,
+        "_flow_session_file": session_path,
+    })
+    calls: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(flow.cu, "_read_json", lambda _path: {"headless": False})
+    monkeypatch.setattr(
+        flow.cu,
+        "_validate_existing_session",
+        lambda root, cfg, saved_session, saved_profile, *, expected_headless: (
+            calls.append({
+                "root": root,
+                "config": cfg,
+                "session_path": saved_session,
+                "profile": saved_profile,
+                "expected_headless": expected_headless,
+            }) or ({"edge_pid": 23748}, "ws://127.0.0.1:8811/devtools/browser/existing")
+        ),
+    )
+    monkeypatch.setattr(
+        flow.cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("must not launch or open a replacement Edge window"),
+    )
+    minimized: list[int] = []
+    monkeypatch.setattr(
+        flow, "_minimize_process_windows", lambda pid: minimized.append(pid) or 1
+    )
+
+    session, websocket = flow.ensure_flow_session(tmp_path, config)
+
+    assert session["edge_pid"] == 23748
+    assert websocket.endswith("/existing")
+    assert len(calls) == 1
+    assert calls[0]["profile"] == profile
+    assert calls[0]["session_path"] == session_path
+    assert minimized == []  # reuse-only must not manipulate the user's existing window
+
+
+def test_flow_missing_existing_session_fails_without_opening_edge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _flow_config(tmp_path)
+    config.update({
+        "reuse_existing_only": True,
+        "_flow_profile": tmp_path / "missing-profile",
+        "_flow_session_file": tmp_path / "missing-session.json",
+    })
+    monkeypatch.setattr(
+        flow.cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("must not open a new Edge window"),
+    )
+
+    with pytest.raises(flow.MicroVisualBrowserError, match="refusing to open a new Edge window"):
+        flow.ensure_flow_session(tmp_path, config)
+
+
 @pytest.mark.parametrize("start_minimized", [True, False])
 def test_edge_launch_uses_start_minimized_only_when_opted_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start_minimized: bool,

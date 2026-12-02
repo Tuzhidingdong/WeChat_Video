@@ -78,15 +78,22 @@ def load_flow_config(project_root: Path) -> dict[str, Any]:
     flow_profile = cu._relative_config_path(root, str(config["edge_profile_dir"])).resolve()
     session_file = cu._relative_config_path(root, str(config["session_file"])).resolve()
     download_root = cu._relative_config_path(root, str(config["download_root"])).resolve()
+    reuse_existing_only = config.get("reuse_existing_only") is True
     for label, path in (
         ("edge_profile_dir", flow_profile),
         ("session_file", session_file),
         ("download_root", download_root),
     ):
-        if not path.is_relative_to(root):
+        if label == "download_root" and not path.is_relative_to(root):
             raise MicroVisualBrowserError(
-                BLOCKED_BROWSER_PROFILE, f"{label} must stay inside the project root"
+                BLOCKED_BROWSER_PROFILE, "download_root must stay inside the project root"
             )
+        if label != "download_root" and not path.is_relative_to(root):
+            if not reuse_existing_only or not Path(str(config[label])).is_absolute():
+                raise MicroVisualBrowserError(
+                    BLOCKED_BROWSER_PROFILE,
+                    f"{label} may be external only when reuse_existing_only=true and an absolute path is configured",
+                )
 
     upload_config, _ = cu._load_config(root)
     upload_profile = cu._relative_config_path(
@@ -114,6 +121,7 @@ def load_flow_config(project_root: Path) -> dict[str, Any]:
         uploader_override = {
             "edge_profile_dir": uploader_profile_value,
             "session_file": uploader_session_value,
+            "reuse_existing_only": bool(config.get("uploader_reuse_existing_only", True)),
         }
 
     return {
@@ -134,8 +142,9 @@ def flow_edge_config(project_root: Path, config: dict[str, Any]) -> dict[str, An
     base["session_file"] = str(config["session_file"])
     base["create_url"] = str(config["flow_url"])
     base["headless"] = bool(config.get("headless", False))
-    # This opt-in is passed only to the isolated Flow Edge profile. The
-    # shared Channels uploader remains unchanged.
+    base["reuse_existing_only"] = bool(config.get("reuse_existing_only", False))
+    # This opt-in is passed only to the Flow Edge profile. The shared
+    # Channels uploader remains unchanged.
     base["start_minimized"] = bool(
         config.get("minimize_window", True) and not config.get("headless", False)
     )
@@ -147,13 +156,39 @@ def ensure_flow_session(
 ) -> tuple[dict[str, Any], str]:
     """Reuse the verified Edge ownership logic on the dedicated Flow profile."""
     try:
-        session, websocket_url = cu.ensure_edge_session(
-            project_root.resolve(),
-            open_url=str(config["flow_url"]),
-            headless=bool(config.get("headless", False)),
-            config_override=flow_edge_config(project_root, config),
-        )
-        if not bool(config.get("headless", False)) and bool(config.get("minimize_window", True)):
+        root = project_root.resolve()
+        edge_config = flow_edge_config(root, config)
+        if bool(config.get("reuse_existing_only", False)):
+            profile_dir = config["_flow_profile"]
+            session_path = config["_flow_session_file"]
+            if not session_path.is_file():
+                raise MicroVisualBrowserError(
+                    BLOCKED_BROWSER_PROFILE,
+                    "the previously authenticated Flow session file is missing; refusing to open a new Edge window",
+                )
+            recorded = cu._read_json(session_path)
+            expected_headless = bool(recorded.get("headless", config.get("headless", False)))
+            session, websocket_url = cu._validate_existing_session(
+                root,
+                edge_config,
+                session_path,
+                profile_dir,
+                expected_headless=expected_headless,
+            )
+        else:
+            session, websocket_url = cu.ensure_edge_session(
+                root,
+                open_url=str(config["flow_url"]),
+                headless=bool(config.get("headless", False)),
+                config_override=edge_config,
+            )
+        # A reuse-only session belongs to the user. Do not minimize, move,
+        # resize, close, or otherwise take over its visible window.
+        if (
+            not bool(config.get("reuse_existing_only", False))
+            and not bool(config.get("headless", False))
+            and bool(config.get("minimize_window", True))
+        ):
             try:
                 pid = int(session.get("edge_pid") or session.get("pid") or 0)
                 if pid:
@@ -311,6 +346,7 @@ class FlowBrowserController:
         """
         deadline = time.monotonic() + max(1.0, float(timeout_seconds))
         last_page = flow_pages[-1] if flow_pages else None
+        last_new_project_action_error = None
 
         while time.monotonic() < deadline:
             pages = [
@@ -350,6 +386,7 @@ class FlowBrowserController:
                 except MicroVisualBrowserError as exc:
                     if "ambiguous" in str(exc).casefold():
                         raise
+                    last_new_project_action_error = str(exc)
                     last_page = page
                     continue
                 actions.append((page, action))
@@ -374,10 +411,14 @@ class FlowBrowserController:
 
         url = str(getattr(last_page, "url", "") or "")
         details = self._visible_text_entries(last_page) if last_page is not None else []
+        action_detail = (
+            f"; last_new_project_action_error={last_new_project_action_error}"
+            if last_new_project_action_error else ""
+        )
         raise MicroVisualBrowserError(
             "FAILED",
             "Flow project-list controls did not become ready before timeout; "
-            f"url={url}; visible_text_entries={details}",
+            f"url={url}; visible_text_entries={details}{action_detail}",
         )
 
     def _wait_for_prompt(self, selector: str, timeout_seconds: float) -> Any:

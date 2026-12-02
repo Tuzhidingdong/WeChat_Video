@@ -66,6 +66,10 @@ class FlowGenerationCapture:
             "flow_prompt_sha256": prompt_sha256(prompt),
             "flow_generation_status": "SUBMITTED",
             "flow_platform_error": None,
+            "flow_result_state": "NOT_LOCATED",
+            "flow_download_state": "NOT_ATTEMPTED",
+            "flow_failure_stage": None,
+            "workflow_error": None,
             "flow_refund_status": None,
             "generation_id_capture_status": "unavailable",
             "generation_id_capture_reason": "no generation ID observed yet",
@@ -189,11 +193,23 @@ class FlowGenerationCapture:
         *,
         error: str | None = None,
         refund_status: str | None = None,
+        result_state: str | None = None,
+        download_state: str | None = None,
+        failure_stage: str | None = None,
     ) -> dict[str, Any]:
-        """Update the same event with the final generation outcome."""
+        """Persist the outcome without labelling download errors as platform errors."""
         self.data["flow_generation_status"] = status
+        if result_state is not None:
+            self.data["flow_result_state"] = str(result_state)
+        if download_state is not None:
+            self.data["flow_download_state"] = str(download_state)
+        if failure_stage is not None:
+            self.data["flow_failure_stage"] = str(failure_stage)
         if error is not None:
-            self.data["flow_platform_error"] = str(error)[:1200]
+            if failure_stage == "FLOW_PLATFORM":
+                self.data["flow_platform_error"] = str(error)[:1200]
+            else:
+                self.data["workflow_error"] = str(error)[:1200]
         if refund_status is not None:
             self.data["flow_refund_status"] = refund_status
         self._write()

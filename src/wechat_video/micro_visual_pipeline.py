@@ -42,10 +42,10 @@ from .micro_visual_plan import build_micro_visual_spec, prompt_sha256
 from .micro_visual_theme import compile_visual_prompt, extract_visual_theme
 from .micro_visual_summary_source import (
     SKIPPED_NO_ELIGIBLE_SUMMARY,
-    SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+    SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
     find_candidate_summaries,
-    select_sentence,
-    sentence_key,
+    select_title,
+    title_key,
     resolve_draft_title,
 )
 from .micro_visual_upload_adapter import (
@@ -58,7 +58,7 @@ LEDGER_PATH = "runtime/micro_visual_jobs.jsonl"
 STATUSES = {
     DRAFT_SAVED,
     SKIPPED_NO_ELIGIBLE_SUMMARY,
-    SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+    SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
     SKIPPED_NO_NEW_ARTICLE,
     BLOCKED_ARTICLE_SOURCE,
     STOPPED_BEFORE_FLOW_SUBMIT,
@@ -126,7 +126,7 @@ def _default_deps() -> dict[str, Any]:
         "extract_visual_theme": extract_visual_theme,
         "compile_visual_prompt": compile_visual_prompt,
         "find_candidate_summaries": find_fresh_summary_candidates,
-        "select_sentence": select_sentence,
+        "select_title": select_title,
         "verify_identity": verify_uploader_identity,
         "dedup_used_keys": dedup.used_keys,
         "record_dedup": dedup.record_decision,
@@ -164,8 +164,8 @@ def run_literature_micro_visual(
         })
         return _result(state, reason=str(exc))
 
-    # Phase 1-2: reuse the second BAT's discover_upstream_literature_runs()
-    # through prepare_article_summary(). No active collection launcher exists.
+    # Phase 1-2: consume the fresh Antigravity browser capture of the official
+    # public-account homepage. BAT 3 must not read WeChat_control daily_runs.
     try:
         source_kwargs: dict[str, Any] = {"published_date": published_date}
         if run_id is not None:
@@ -184,12 +184,15 @@ def run_literature_micro_visual(
 
     selected_article = dict(prepared.get("selected_article") or {})
     acquisition = {
-        "state": "LOCAL_DAILY_RUNS_ONLY",
-        "acquisition_mode": "reused_local",
+        "state": "ANTIGRAVITY_PUBLIC_ACCOUNT_CAPTURE",
+        "acquisition_mode": "antigravity_browser_homepage",
         "run_id": selected_article.get("run_id"),
         "source_root": selected_article.get("source_root"),
         "slot1_path": selected_article.get("slot1_path"),
         "slot1_sha256": selected_article.get("slot1_sha256"),
+        "account_home_url": selected_article.get("account_home_url"),
+        "canonical_url": selected_article.get("canonical_url"),
+        "captured_at": selected_article.get("captured_at"),
     }
 
     candidates = deps["find_candidate_summaries"](
@@ -198,16 +201,16 @@ def run_literature_micro_visual(
     if not candidates:
         return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="no QA-passed summary from this run")
     used = deps["dedup_used_keys"](root)
-    sentence_used = set(used.get("sentence") or set()) | legacy_used
+    title_used = set(used.get("title") or set()) | legacy_used
     chosen = None
     for candidate in candidates:
-        evidence = deps["select_sentence"](candidate, used_keys=sentence_used)
+        evidence = deps["select_title"](candidate, used_keys=title_used)
         if evidence is None:
             continue
         chosen = (candidate, evidence)
         break
     if chosen is None:
-        return _result(SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE)
+        return _result(SKIPPED_NO_VISUALLY_SUITABLE_TITLE)
 
     candidate, evidence = chosen
 
@@ -245,52 +248,52 @@ def run_literature_micro_visual(
 
     title_override = str(config.get("draft_title_override") or "").strip()
     if title_override:
-        matching_unit = next(
-            (unit for unit in (candidate["summary"].get("speech_units") or [])
-             if isinstance(unit, dict) and title_override in str(unit.get("spoken_text") or "")),
+        matching_title = next(
+            (item for item in (candidate["summary"].get("title_candidates") or [])
+             if isinstance(item, dict) and str(item.get("title") or "").strip() == title_override),
             None,
         )
-        if matching_unit is None:
+        if matching_title is None:
             return _result(
-                SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
-                reason=f"configured title is not a summary substring: {title_override!r}",
+                SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
+                reason=f"configured title is not an approved title candidate: {title_override!r}",
             )
         claim_ids = [
-            str(item) for item in (matching_unit.get("claim_ids") or [])
+            str(item) for item in (matching_title.get("claim_ids") or [])
             if str(item) in candidate["claim_index"]
         ]
         if not claim_ids:
-            return _result(SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE, reason="configured title has no claim evidence")
+            return _result(SKIPPED_NO_VISUALLY_SUITABLE_TITLE, reason="configured title has no claim evidence")
         evidence["draft_title"] = title_override
-        evidence["selected_sentence"] = title_override
+        evidence["selected_title"] = title_override
         evidence["claim_ids"] = claim_ids
         evidence["source_excerpt_references"] = [
             {"claim_id": cid, "source_excerpt": candidate["claim_index"][cid]["source_excerpt"]}
             for cid in claim_ids
         ]
         evidence["source_excerpt"] = evidence["source_excerpt_references"][0]["source_excerpt"]
-        evidence["draft_title_sha256"] = sentence_key(
+        evidence["draft_title_sha256"] = title_key(
             evidence["article_id"], evidence["source_article_sha256"], title_override
         )
         evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
-        evidence["selected_sentence_sha256"] = evidence["draft_title_sha256"]
-        evidence["selected_text_source"] = "speech_units[].spoken_text (configured exact summary clause)"
+        evidence["selected_title_source"] = "title_candidates:" + str(matching_title.get("title_id") or "")
+        evidence["title_candidate_id"] = str(matching_title.get("title_id") or "")
     effective_title, title_source = resolve_draft_title(evidence, candidate["summary"])
     if effective_title is None:
         return _result(
-            SKIPPED_NO_VISUALLY_SUITABLE_SENTENCE,
+            SKIPPED_NO_VISUALLY_SUITABLE_TITLE,
             reason="the frozen summary has no 6-16 character Channels title; Flow was not submitted",
         )
     evidence["draft_title"] = effective_title
-    evidence["draft_title_sha256"] = sentence_key(
+    evidence["draft_title_sha256"] = title_key(
         evidence["article_id"], evidence["source_article_sha256"], effective_title
     )
     evidence["selected_title_sha256"] = evidence["draft_title_sha256"]
     evidence["draft_title_source"] = title_source
 
-    dedup_key = evidence["selected_sentence_sha256"]
-    if dedup_key in sentence_used:
-        return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="already submitted for this sentence")
+    dedup_key = evidence["selected_title_sha256"]
+    if dedup_key in title_used:
+        return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason="this draft title was already submitted")
 
     job_id = str(prepared["job_id"])
     run_dir = root / "outputs" / job_id
@@ -298,6 +301,12 @@ def run_literature_micro_visual(
         return _result(SKIPPED_NO_ELIGIBLE_SUMMARY, reason=f"run directory already exists: {job_id}")
 
     submitted = False
+    generation_evidence = False
+    downloaded_ok = False
+    downloaded_result: dict[str, Any] | None = None
+    flow_result_state = "NOT_LOCATED"
+    download_state = "NOT_ATTEMPTED"
+    failure_stage = "PRE_FLOW"
     flow_identity: dict[str, Any] = {}
     identity_capture: Any = None
     identity: dict[str, Any] | None = None
@@ -311,7 +320,7 @@ def run_literature_micro_visual(
         if duplicate_reasons:
             deps["record_dedup"](root, {
                 "job_id": job_id, "article_id": evidence["article_id"],
-                "selected_sentence_sha256": dedup_key,
+                "selected_title_sha256": dedup_key,
                 "visual_prompt_sha256": visual_hash,
                 "scene_recipe_sha256": recipe_hash,
                 "flow_submitted": False, "state": SKIPPED_NO_ELIGIBLE_SUMMARY,
@@ -407,7 +416,7 @@ def run_literature_micro_visual(
         if not identity.get("verified"):
             deps["record_dedup"](root, {
                 "job_id": job_id, "article_id": evidence["article_id"],
-                "selected_sentence_sha256": dedup_key,
+                "selected_title_sha256": dedup_key,
                 "visual_prompt_sha256": visual_hash,
                 "scene_recipe_sha256": recipe_hash,
                 "flow_submitted": False, "state": "BLOCKED_UPLOADER_IDENTITY",
@@ -447,31 +456,38 @@ def run_literature_micro_visual(
             guard_before_submit(
                 run_dir, job_id=job_id, run_id=run_id, prompt=prompt
             )
+            failure_stage = "FLOW_SUBMISSION"
             submission = deps["submit"](controller.page, config, prompt)
             submitted = True
             flow_identity = identity_capture.capture(
                 "SUBMITTED", submitted_at=datetime.now().isoformat(timespec="seconds")
             )
+            failure_stage = "FLOW_RESULT"
             located = deps["locate_result"](
                 controller.page, config,
                 timeout_seconds=float(config.get("result_locate_timeout_seconds", 300)),
                 expected_prompt=prompt,
             )
             if located.get("state") != "RESULT_LOCATED":
-                platform_error = str(located.get("reason") or "")
-                flow_identity = identity_capture.finalize(
-                    "BLOCKED_FLOW_DOWNLOAD", error=platform_error
-                )
+                flow_result_state = "RESULT_NOT_LOCATED"
                 raise FlowResultError(
                     "BLOCKED_FLOW_DOWNLOAD",
                     f"generation submitted but result not located: {located.get('reason')}",
                 )
+            generation_evidence = True
+            flow_result_state = "RESULT_LOCATED"
+            failure_stage = "DOWNLOAD"
+            download_state = "PENDING"
             job_dir = deps["prepare_dir"](root, config, job_id)
             capture = deps["capture"](controller.page, job_dir)
             capture.install()
             downloaded = deps["download_result"](
                 controller.page, capture, located, config
             )
+            downloaded_result = downloaded
+            downloaded_ok = True
+            download_state = "DOWNLOAD_SUCCESS"
+            failure_stage = "VIDEO_FINALIZE"
         original = run_dir / "flow_original.mp4"
         final = run_dir / "final.mp4"
         shutil.copy2(downloaded["path"], original)
@@ -480,6 +496,7 @@ def run_literature_micro_visual(
             downloaded["sha256"] + "\n", encoding="utf-8"
         )
 
+        failure_stage = "UPLOAD"
         upload = deps["upload"](root, run_dir, evidence)
         draft = upload.get("verified_draft")
         draft_ok = (
@@ -495,13 +512,17 @@ def run_literature_micro_visual(
             else "FAILED_DRAFT_SAVE"
         )
         if identity_capture is not None:
-            flow_identity = identity_capture.finalize(state)
+            flow_identity = identity_capture.finalize(
+                state,
+                result_state=flow_result_state,
+                download_state=download_state,
+            )
         record = {
             "job_id": job_id,
             "article_id": evidence["article_id"],
             "source_article_sha256": evidence["source_article_sha256"],
-            "selected_sentence": evidence["selected_sentence"],
-            "selected_sentence_sha256": dedup_key,
+            "selected_title": evidence["selected_title"],
+            "selected_title_sha256": dedup_key,
             "claim_ids": evidence["claim_ids"],
             "source_excerpt_references": evidence["source_excerpt_references"],
             "flow_model": config.get("model"),
@@ -529,6 +550,8 @@ def run_literature_micro_visual(
             ),
             "downloaded_mp4_path": downloaded["path"],
             "downloaded_mp4_sha256": downloaded["sha256"],
+            "downloaded_resolution_kind": downloaded.get("resolution_kind"),
+            "downloaded_resolution_label": downloaded.get("selected_resolution_label"),
             "draft_state": state,
             "verified_draft": upload.get("verified_draft"),
             "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -538,8 +561,8 @@ def run_literature_micro_visual(
         deps["record_dedup"](root, {
             "job_id": job_id,
             "article_id": evidence["article_id"],
-            "selected_sentence": evidence["selected_sentence"],
-            "selected_sentence_sha256": dedup_key,
+            "selected_title": evidence["selected_title"],
+            "selected_title_sha256": dedup_key,
             "visual_prompt_sha256": visual_hash,
             "scene_recipe_sha256": recipe_hash,
             "flow_submitted": True,
@@ -569,25 +592,36 @@ def run_literature_micro_visual(
         if state not in STATUSES:
             state = "FAILED"
         message = str(exc)
+    if failure_stage == "DOWNLOAD" and not downloaded_ok:
+        download_state = "DOWNLOAD_FAILED"
     if identity_capture is not None:
         try:
-            flow_identity = identity_capture.finalize(state, error=message)
+            flow_identity = identity_capture.finalize(
+                state,
+                error=message,
+                result_state=flow_result_state,
+                download_state=download_state,
+                failure_stage=failure_stage,
+            )
         except Exception:  # noqa: BLE001 - ledger write must still happen
             pass
     record = {
         "job_id": job_id,
         "article_id": evidence["article_id"],
         "source_article_sha256": evidence["source_article_sha256"],
-        "selected_sentence": evidence["selected_sentence"],
-        "selected_sentence_sha256": dedup_key,
+        "selected_title": evidence["selected_title"],
+        "selected_title_sha256": dedup_key,
         "dedup_key": dedup_key,
         "flow_submitted": submitted,
         **classify_states(
             submitted=submitted,
-            generation_evidence=state == DRAFT_SAVED,
-            downloaded=state == DRAFT_SAVED,
+            generation_evidence=generation_evidence,
+            downloaded=downloaded_ok,
             draft_saved=state == DRAFT_SAVED,
         ),
+        "flow_result_state": flow_result_state,
+        "download_state": download_state,
+        "failure_stage": failure_stage,
         "draft_state": state,
         "visual_prompt_sha256": visual_hash,
         "scene_recipe_sha256": recipe_hash,
@@ -595,6 +629,18 @@ def run_literature_micro_visual(
         "upstream_run_id": acquisition.get("run_id"),
         "upstream_acquisition_mode": acquisition.get("acquisition_mode"),
         "flow_generation_event": flow_identity,
+        "downloaded_mp4_path": (
+            downloaded_result.get("path") if downloaded_result else None
+        ),
+        "downloaded_mp4_sha256": (
+            downloaded_result.get("sha256") if downloaded_result else None
+        ),
+        "downloaded_resolution_kind": (
+            downloaded_result.get("resolution_kind") if downloaded_result else None
+        ),
+        "downloaded_resolution_label": (
+            downloaded_result.get("selected_resolution_label") if downloaded_result else None
+        ),
         "error": message,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
@@ -602,8 +648,8 @@ def run_literature_micro_visual(
     deps["record_dedup"](root, {
         "job_id": job_id,
         "article_id": evidence["article_id"],
-        "selected_sentence": evidence["selected_sentence"],
-        "selected_sentence_sha256": dedup_key,
+        "selected_title": evidence["selected_title"],
+        "selected_title_sha256": dedup_key,
         "visual_prompt_sha256": visual_hash,
         "scene_recipe_sha256": recipe_hash,
         "flow_submitted": submitted,

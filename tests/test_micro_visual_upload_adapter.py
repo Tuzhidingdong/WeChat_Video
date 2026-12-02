@@ -114,7 +114,7 @@ def _ok_finalize(rec: dict[str, Any]):
         job["state"] = adapter.DRAFT_SAVED
         job["verified_draft"] = {
             "title": title,
-            "row_text": verified[0] if verified else "row",
+            "row_text": verified[0] if verified else f"row {title}",
         }
         rec["finalized_jobs"].append(dict(job))
 
@@ -145,9 +145,22 @@ def _install_upload_patches(
         "upload_complete": False,
     })
     monkeypatch.setattr(adapter, "_require_bound_page", lambda binding, sel: binding["page"])
+    restart_calls: list[dict[str, Any]] = []
+    def restart_browser(root, cfg, override):
+        restart_calls.append({"root": root, "config": cfg, "override": override})
+        return {"closed_pids": [], "new_pid": None, "websocket": "ws"}
+    monkeypatch.setattr(adapter, "restart_upload_browser", restart_browser)
     monkeypatch.setattr(
-        adapter, "restart_upload_browser",
-        lambda root, cfg, override: {"closed_pids": [], "new_pid": None, "websocket": "ws"},
+        adapter, "load_flow_config",
+        lambda _root: {"_uploader_config_override": {
+            "edge_profile_dir": "existing-profile",
+            "session_file": "existing-session.json",
+            "reuse_existing_only": True,
+        }},
+    )
+    monkeypatch.setattr(
+        adapter, "_resolve_uploader_session",
+        lambda root, cfg, override: ({"edge_pid": 20220}, "ws://existing-uploader"),
     )
     monkeypatch.setattr(
         adapter, "_select_video_file_once",
@@ -166,6 +179,7 @@ def _install_upload_patches(
         "fill_calls": [],
         "save_clicks": [],
         "verify_calls": [],
+        "restart_calls": restart_calls,
         "pages": [],
         "pw": _FakePlaywright(),
     }
@@ -240,7 +254,8 @@ def _install_upload_patches(
         rec["verify_calls"].append({"title": title, "description": description})
         if verify_result is not None:
             return verify_result
-        return {"url": "https://channels.weixin.qq.com/platform/post/draftListManager", "entries": ["row"]}, ["row"], [], 1.0
+        row_text = f"row {title}"
+        return {"url": "https://channels.weixin.qq.com/platform/post/draftListManager", "entries": [row_text]}, [row_text], [], 1.0
 
     monkeypatch.setattr(cu, "_verify_new_draft_after_save", verify)
 
@@ -279,7 +294,6 @@ def test_metadata_never_fabricates_extra_fields() -> None:
         "description",
         "source_article_id",
         "source_article_sha256",
-        "selected_sentence_sha256",
         "selected_title_sha256",
         "extended_link_required",
         "extended_link",
@@ -308,6 +322,87 @@ def test_metadata_fails_closed_without_fabricating_title(
 
 
 # --------------------------------------------------------------------------- #
+# Existing uploader session reuse (no browser launch)
+# --------------------------------------------------------------------------- #
+
+def test_reuse_existing_uploader_session_attaches_to_recorded_cdp(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    profile = tmp_path / "authenticated-profile"
+    session_file = tmp_path / "authenticated-session.json"
+    session_file.write_text("{}", encoding="utf-8")
+    validated: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(cu, "_read_json", lambda _path: {"headless": False})
+
+    def validate(root, config, saved_session, saved_profile, *, expected_headless):
+        validated.append({
+            "root": root,
+            "config": config,
+            "session_file": saved_session,
+            "profile": saved_profile,
+            "expected_headless": expected_headless,
+        })
+        return {"edge_pid": 20220}, "ws://127.0.0.1:8523/devtools/browser/already-open"
+
+    monkeypatch.setattr(cu, "_validate_existing_session", validate)
+    monkeypatch.setattr(
+        cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("reuse-only mode must never launch a replacement browser"),
+    )
+    override = {
+        "edge_profile_dir": str(profile),
+        "session_file": str(session_file),
+        "reuse_existing_only": True,
+    }
+
+    session, websocket = adapter._resolve_uploader_session(
+        tmp_path, {"platform_url": "https://channels.weixin.qq.com/platform"}, override
+    )
+
+    assert session["edge_pid"] == 20220
+    assert websocket.endswith("/already-open")
+    assert len(validated) == 1
+    assert validated[0]["profile"] == profile.resolve()
+    assert validated[0]["session_file"] == session_file
+    assert validated[0]["expected_headless"] is False
+
+
+def test_missing_existing_uploader_session_never_launches_edge(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    override = {
+        "edge_profile_dir": str(tmp_path / "authenticated-profile"),
+        "session_file": str(tmp_path / "missing-session.json"),
+        "reuse_existing_only": True,
+    }
+    monkeypatch.setattr(
+        cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("missing session must not open a new browser window"),
+    )
+
+    with pytest.raises(MicroVisualUploadError, match="refusing to launch a new Edge window"):
+        adapter._resolve_uploader_session(
+            tmp_path, {"platform_url": "https://channels.weixin.qq.com/platform"}, override
+        )
+
+
+@pytest.mark.parametrize("override", [None, {"reuse_existing_only": False}])
+def test_uploader_session_resolution_without_explicit_reuse_only_never_launches_edge(
+    tmp_path: Path, monkeypatch, override: dict[str, Any] | None,
+) -> None:
+    monkeypatch.setattr(
+        cu, "ensure_edge_session",
+        lambda *_a, **_k: pytest.fail("micro-visual must never launch a replacement Edge window"),
+    )
+
+    with pytest.raises(MicroVisualUploadError, match="reuse-only uploader session is not configured"):
+        adapter._resolve_uploader_session(
+            tmp_path, {"platform_url": "https://channels.weixin.qq.com/platform"}, override
+        )
+
+
+# --------------------------------------------------------------------------- #
 # 2. upload_micro_visual_run happy path
 # --------------------------------------------------------------------------- #
 
@@ -326,7 +421,7 @@ def test_upload_happy_path_returns_draft_saved_with_matching_verified_draft(
     draft = result["verified_draft"]
     assert isinstance(draft, dict)
     assert draft["title"] == result["title"]
-    assert draft["row_text"] == "row"
+    assert draft["row_text"] == f"row {result['title']}"
     assert result["video_sha256"] == cu._sha256(run_dir / "final.mp4")
 
     assert rec["finalize_calls"][0]["title"] == evidence["draft_title"]
@@ -338,6 +433,7 @@ def test_upload_happy_path_returns_draft_saved_with_matching_verified_draft(
     assert len(rec["expected_pages"]) == 1
     assert getattr(rec["expected_pages"][0], "name", None) == "page-1"
     assert rec["pw"].stopped
+    assert rec["restart_calls"] == []
 
     _assert_no_qa_reports(run_dir)
     _assert_no_qa_writes(rec)
@@ -423,7 +519,7 @@ def test_account_mismatch_fails_closed(tmp_path: Path, monkeypatch) -> None:
     _assert_no_qa_writes(rec)
 
 
-def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
+def test_existing_uploader_identity_failure_stops_before_page_binding_or_upload(
     tmp_path: Path, monkeypatch,
 ) -> None:
     run_dir = _make_run(tmp_path, name="flow-post-restart-identity-failure")
@@ -433,7 +529,7 @@ def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
         lambda *_a, **_k: {"verified": False, "reason": "home_identity_not_confirmed"},
     )
 
-    with pytest.raises(MicroVisualUploadError, match="reconfirmed after browser restart"):
+    with pytest.raises(MicroVisualUploadError, match="not reconfirmed in the existing uploader session"):
         upload_micro_visual_run(tmp_path, run_dir, _evidence())
 
     failed_job = rec["save_job_calls"][-1][1]
@@ -444,6 +540,7 @@ def test_post_restart_identity_failure_stops_before_page_binding_or_upload(
     assert cu._safe_failed_before_upload(failed_job)
     assert rec["pw"].stopped is False
     assert rec["save_clicks"] == []
+    assert rec["restart_calls"] == []
 
 
 def test_failure_before_save_is_persisted_as_retryable_with_snapshot(
@@ -774,6 +871,66 @@ def test_ensure_edge_session_override_replaces_profile_session_and_url(
 # 6. Regression: adapter readiness trusts real browser state
 # --------------------------------------------------------------------------- #
 
+class _SaveReadinessHandle:
+    def __init__(self, state: dict[str, Any], *, enabled: bool = True):
+        self.state = dict(state)
+        self.enabled = enabled
+
+    def evaluate(self, _script: str) -> dict[str, Any]:
+        return dict(self.state)
+
+    def is_enabled(self) -> bool:
+        return self.enabled
+
+
+class _SaveReadinessPage:
+    def wait_for_timeout(self, milliseconds: int) -> None:
+        import time
+        time.sleep(max(1, int(milliseconds)) / 1000.0)
+
+
+def _save_readiness_state(**overrides: Any) -> dict[str, Any]:
+    return {
+        "connected": True,
+        "disabledProperty": False,
+        "disabledAttribute": None,
+        "ariaDisabled": None,
+        "pointerEvents": "auto",
+        "preview": True,
+        "video_management": True,
+        "uploading": False,
+        "short_titles": [TITLE],
+        "descriptions": ["desc"],
+        "chain": [],
+        "rect": {"w": 120, "h": 36},
+        **overrides,
+    }
+
+
+def _run_final_save_readiness_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    state: dict[str, Any],
+    *,
+    enabled: bool = True,
+):
+    target = {
+        "handle": _SaveReadinessHandle(state, enabled=enabled),
+        "enabled": enabled,
+        "frame_url": "https://channels.weixin.qq.com/platform/post/create",
+        "text": "存草稿",
+        "attributes": {},
+    }
+    monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
+    return cu._wait_for_save_ready(
+        _SaveReadinessPage(),
+        {},
+        expected_title=TITLE,
+        expected_description="desc",
+        poll_ms=10,
+        timeout_seconds=1,
+    )
+
+
 @pytest.mark.parametrize(
     "state",
     [
@@ -786,51 +943,37 @@ def test_ensure_edge_session_override_replaces_profile_session_and_url(
         },
     ],
 )
-def test_adapter_readiness_treats_css_only_disabled_signals_as_advisory(
+def test_final_save_gate_treats_css_only_disabled_appearance_as_advisory(
     monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]
 ) -> None:
-    target = {
-        "enabled": True,
-        "state": {
-            "disabled": None,
-            "ariaDisabled": None,
-            "pointerEvents": "auto",
-            **state,
-        },
-    }
-    monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
-
-    adapter._assert_save_button_ready(object(), {}, TITLE)
+    observed_state = _save_readiness_state(**state)
+    _target, _state, diagnostics = _run_final_save_readiness_gate(
+        monkeypatch, observed_state
+    )
+    assert diagnostics["blockers"] == []
 
 
 @pytest.mark.parametrize(
     "enabled,state,expected_reason",
     [
-        (False, {}, "not enabled"),
-        (True, {"disabled": ""}, "disabled attribute"),
-        (True, {"ariaDisabled": "true"}, "aria-disabled=true"),
-        (True, {"pointerEvents": "none"}, "pointer-events:none"),
+        (False, {}, "playwright_not_enabled"),
+        (True, {"disabledProperty": True}, "real_disabled_attribute"),
+        (True, {"disabledAttribute": ""}, "real_disabled_attribute"),
+        (True, {"ariaDisabled": "true"}, "aria_disabled"),
+        (True, {"pointerEvents": "none"}, "pointer_events_none"),
     ],
 )
-def test_adapter_readiness_still_blocks_real_disabled_states(
+def test_final_save_gate_still_blocks_real_non_interactable_states(
     monkeypatch: pytest.MonkeyPatch,
     enabled: bool,
     state: dict[str, Any],
     expected_reason: str,
 ) -> None:
-    target = {
-        "enabled": enabled,
-        "state": {
-            "disabled": None,
-            "ariaDisabled": None,
-            "pointerEvents": "auto",
-            **state,
-        },
-    }
-    monkeypatch.setattr(cu, "_draft_save_button_with_info", lambda _page, _selectors: target)
-
-    with pytest.raises(MicroVisualUploadError, match=expected_reason):
-        adapter._assert_save_button_ready(object(), {}, TITLE)
+    observed_state = _save_readiness_state(**state)
+    with pytest.raises(UploadBlockedError, match=expected_reason):
+        _run_final_save_readiness_gate(
+            monkeypatch, observed_state, enabled=enabled
+        )
 
 
 # --------------------------------------------------------------------------- #

@@ -2,13 +2,13 @@
 
 Three independent keys are tracked:
 
-* sentence identity: ``(article_id, source_article_sha256, selected_sentence_sha256)``
-  (the existing ``selected_sentence_sha256`` already hashes that triple);
+* title identity: ``(article_id, source_article_sha256, selected_title_sha256)``
+  (the existing ``selected_title_sha256`` already hashes that triple);
 * ``visual_prompt_sha256`` -- the exact prompt handed to Flow;
 * ``scene_recipe_sha256`` -- a structured, deterministic scene plan.
 
 A key only becomes ``used`` when Flow was actually submitted (credits spent) or
-the draft was saved. A failure before Flow never marks a sentence as consumed.
+the draft was saved. A failure before Flow never marks a title as consumed.
 """
 from __future__ import annotations
 
@@ -41,14 +41,14 @@ def scene_recipe(evidence: dict[str, Any], spec: dict[str, Any] | None = None) -
     """Build a deterministic, structured scene plan for de-duplication only.
 
     Scientific text is never sent to Flow; this recipe is ledger evidence and
-    is hashed locally so different claims/sentences produce different keys even
+    is hashed locally so different claims/titles produce different keys even
     though the visual prompt template is deliberately text-free and constant.
     """
     recipe = {
         "article_id": str(evidence.get("article_id") or ""),
         "source_article_sha256": str(evidence.get("source_article_sha256") or ""),
         "claim_ids": [str(item) for item in (evidence.get("claim_ids") or [])],
-        "selected_sentence_sha256": str(evidence.get("selected_sentence_sha256") or ""),
+        "selected_title_sha256": str(evidence.get("selected_title_sha256") or ""),
         "visual_scene": VISUAL_SCENE,
         "composition": COMPOSITION,
         "audio": AUDIO,
@@ -92,7 +92,7 @@ def used_keys(project_root: Path) -> dict[str, set[str]]:
     """Load all consumed keys from the persistent ledger and the legacy ledger."""
     root = project_root.resolve()
     keys: dict[str, set[str]] = {
-        "sentence": set(),
+        "title": set(),
         "visual_prompt": set(),
         "scene_recipe": set(),
     }
@@ -100,9 +100,14 @@ def used_keys(project_root: Path) -> dict[str, set[str]]:
         for record in _read_jsonl(path):
             if not _is_used(record):
                 continue
-            sentence = str(record.get("selected_sentence_sha256") or record.get("dedup_key") or "")
-            if sentence:
-                keys["sentence"].add(sentence)
+            title = str(
+                record.get("selected_title_sha256")
+                or record.get("selected_sentence_sha256")  # legacy ledger compatibility
+                or record.get("dedup_key")
+                or ""
+            )
+            if title:
+                keys["title"].add(title)
             visual = str(record.get("visual_prompt_sha256") or "")
             if visual:
                 article = str(record.get("article_id") or "")
@@ -123,9 +128,9 @@ def check_duplicates(
 ) -> list[str]:
     """Fail-closed checks performed BEFORE any Flow generation."""
     reasons: list[str] = []
-    sentence = str(evidence.get("selected_sentence_sha256") or "")
-    if sentence and sentence in used.get("sentence", set()):
-        reasons.append("sentence_already_submitted")
+    title = str(evidence.get("selected_title_sha256") or "")
+    if title and title in used.get("title", set()):
+        reasons.append("title_already_submitted")
     prompt_hash = visual_prompt_sha256(str(spec.get("visual_prompt") or ""))
     article = str(evidence.get("article_id") or "")
     composite = f"{article}|{prompt_hash}" if article else prompt_hash

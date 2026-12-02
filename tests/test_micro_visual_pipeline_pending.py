@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from wechat_video import micro_visual_pipeline as pipeline
+from wechat_video.micro_visual_summary_source import title_key
 
 
 def test_pipeline_writes_pending_before_generate(tmp_path: Path) -> None:
@@ -13,13 +14,31 @@ def test_pipeline_writes_pending_before_generate(tmp_path: Path) -> None:
     def prepare_source(root: Path, *_a: Any, **_k: Any) -> dict[str, Any]:
         summary_run = root / "outputs/summary-run"
         summary_run.mkdir(parents=True, exist_ok=True)
-        (summary_run / "summary.json").write_text("{}", encoding="utf-8")
+        summary = {
+            "schema_version": 2,
+            "content_type": "micro_visual_content",
+            "article_id": "100000884_0",
+            "source_article_sha256": "a" * 64,
+            "core_thesis": "胶束在界面横向铺展。",
+            "thesis_claim_ids": ["C1"],
+            "claims": [{"claim_id": "C1", "statement": "胶束在界面横向铺展。",
+                       "source_excerpt": "原文"}],
+            "title_candidates": [{"title_id": "T1", "title": "盐效应与界面离子调控",
+                                 "claim_ids": ["C1"]}],
+        }
+        summary_path = summary_run / "summary.json"
+        summary_path.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+        summary_sha = __import__("hashlib").sha256(summary_path.read_bytes()).hexdigest()
         (summary_run / "article_summary_manifest.json").write_text(json.dumps({
+            "schema_version": 2, "content_type": "micro_visual_content",
             "summary_type": "micro_visual_content_only", "run_id": "mv-pending",
             "article_id": "100000884_0", "source_article_sha256": "a" * 64,
+            "summary_sha256": summary_sha,
         }), encoding="utf-8")
         (summary_run / "content_qa_report.json").write_text(json.dumps({
+            "schema_version": 2, "summary_type": "micro_visual_content_only",
             "status": "PASS", "run_id": "mv-pending",
+            "source_article_sha256_matched": True,
         }), encoding="utf-8")
         return {
             "state": "ARTICLE_SOURCE_READY", "job_id": "job-pending",
@@ -37,16 +56,24 @@ def test_pipeline_writes_pending_before_generate(tmp_path: Path) -> None:
         },
         "prepare_article_source": prepare_source,
         "find_candidate_summaries": lambda _r, **_k: [{
-            "summary": {"claims": [], "speech_units": []}, "claim_index": {},
+            "summary": {
+                "claims": [{"claim_id": "C1", "statement": "胶束在界面横向铺展。",
+                           "source_excerpt": "原文"}],
+                "title_candidates": [{"title_id": "T1", "title": "盐效应与界面离子调控",
+                                     "claim_ids": ["C1"]}],
+            },
+            "claim_index": {"C1": {"statement": "胶束在界面横向铺展。", "source_excerpt": "原文"}},
             "article_id": "100000884_0", "source_article_sha256": "a" * 64,
         }],
-        "select_sentence": lambda *_a, **_k: {
+        "select_title": lambda *_a, **_k: {
             "article_id": "100000884_0", "source_article_sha256": "a" * 64,
-            "draft_title": "盐效应与界面离子调控", "selected_sentence": "胶束横向铺展。",
-            "selected_sentence_sha256": "b" * 64, "claim_ids": ["C1"],
+            "draft_title": "盐效应与界面离子调控", "selected_title": "盐效应与界面离子调控",
+            "selected_title_sha256": title_key("100000884_0", "a" * 64, "盐效应与界面离子调控"),
+            "title_candidate_id": "T1", "selected_title_source": "title_candidates:T1",
+            "claim_ids": ["C1"],
             "source_excerpt": "原文", "source_excerpt_references": [],
         },
-        "dedup_used_keys": lambda _r: {"sentence": set(), "visual_prompt": set(), "scene_recipe": set()},
+        "dedup_used_keys": lambda _r: {"title": set(), "visual_prompt": set(), "scene_recipe": set()},
         "record_dedup": lambda *_a, **_k: None,
         "verify_identity": lambda *_a, **_k: {"verified": True, "account_name": "成核生长"},
         "extract_visual_theme": lambda *_a, **_k: {

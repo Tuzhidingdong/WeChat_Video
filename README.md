@@ -132,3 +132,14 @@ These are diagnostic commands only; normal sample production uses the BAT launch
 - No cookies, passwords or authentication tokens are exported or written to tracked files.
 - The user's standing instruction allows strict-QA-PASS packages to be saved as unpublished drafts without approval prompts; publication, scheduling, deletion and overwrite remain prohibited.
 - TASK_PLAN.md remains the frozen V5 authority. Implementation progress is recorded in STATUS.md.
+
+## Antigravity Skill: latest article → Flow → Channels draft
+
+For the short, silent micro-visual workflow, use the workspace Skill:
+
+`.agents/skills/wechat-latest-article-flow-draft/SKILL.md`
+
+Invoke it in Antigravity with `/wechat-latest-article-flow-draft`. It reads the newest published article on 「成核生长」 regardless of article category, creates one Chinese draft title and one English Flow prompt, generates one 15-second 9:16 720p video, downloads it, and saves it as an unpublished Channels draft.
+
+This Skill replaces the former `Run_Literature_Micro_Visual.bat` launcher. It does not archive the full article or images, does not apply the old Slot 1 classification, and does not invoke the legacy Python unified pipeline. It never publishes or schedules a video.
+

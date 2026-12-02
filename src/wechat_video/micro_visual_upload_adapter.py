@@ -30,6 +30,53 @@ class MicroVisualUploadError(RuntimeError):
         self.state = state
 
 
+def _resolve_uploader_session(
+    root: Path,
+    config: dict[str, Any],
+    config_override: dict[str, Any] | None,
+) -> tuple[dict[str, Any], str]:
+    """Connect only to the explicitly configured, already-running uploader Edge.
+
+    BAT 3 must never create a replacement browser when its reuse-only profile or
+    session metadata is missing. The caller therefore has to supply the explicit
+    authenticated-session override; all uncertainty fails closed.
+    """
+    if not (config_override and config_override.get("reuse_existing_only") is True):
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "reuse-only uploader session is not configured; refusing to launch a new Edge window",
+        )
+
+    effective = {**config, **config_override}
+    profile_dir = cu._relative_config_path(
+        root, str(effective["edge_profile_dir"])
+    ).resolve()
+    session_path = cu._relative_config_path(
+        root, str(effective["session_file"])
+    )
+    if not session_path.is_file():
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "existing uploader session metadata is missing; refusing to launch a new Edge window",
+        )
+    try:
+        recorded = cu._read_json(session_path)
+        expected_headless = bool(recorded.get("headless", effective.get("headless", False)))
+        return cu._validate_existing_session(
+            root,
+            effective,
+            session_path,
+            profile_dir,
+            expected_headless=expected_headless,
+        )
+    except cu.UploadBlockedError as exc:
+        raise MicroVisualUploadError(
+            BLOCKED_DRAFT_UPLOAD_ADAPTER,
+            "existing uploader Edge session is not reusable; refusing to launch a new Edge window: "
+            + str(exc),
+        ) from exc
+
+
 def verify_uploader_identity(
     project_root: Path,
     *,
@@ -57,9 +104,18 @@ def verify_uploader_identity(
         return {**base, "verified": False, "reason": "account_identity_not_configured",
                 "login_required": False}
 
-    session, websocket = cu.ensure_edge_session(
-        root, open_url=home_url, config_override=config_override,
-    )
+    try:
+        session, websocket = _resolve_uploader_session(
+            root, config, config_override
+        )
+    except MicroVisualUploadError as exc:
+        return {
+            **base,
+            "verified": False,
+            "reason": "existing_uploader_session_unavailable",
+            "login_required": False,
+            "session_error": str(exc),
+        }
     base["session_pid"] = session.get("edge_pid")
     playwright, browser, context = cu._connect_playwright(websocket)
     page = None
@@ -367,7 +423,11 @@ def _assert_save_button_ready(page: Any, selectors: dict[str, Any], title: str) 
     # readiness gate runs in channels_uploader immediately before the click.
     reasons: list[str] = []
     handle = button.get("handle")
-    if not button.get("enabled") or handle is None or not handle.is_enabled():
+    try:
+        live_enabled = bool(button.get("enabled")) and handle is not None and bool(handle.is_enabled())
+    except Exception:  # noqa: BLE001 - a detached/stale handle is not safe to act on
+        live_enabled = False
+    if not live_enabled:
         reasons.append("not enabled")
     if reasons:
         raise MicroVisualUploadError(
@@ -443,11 +503,8 @@ def build_micro_visual_metadata(
     job_id: str,
     config: dict[str, Any],
 ) -> dict[str, Any]:
-    # Use the already-resolved title from the frozen summary sentence/title
-    # fields. This adapter validates the contract; it never rewrites the text.
-    draft = evidence.get("draft_title")
-    if draft is None:
-        draft = evidence.get("selected_sentence")
+    # Use the already-reviewed independent title candidate; never rewrite it.
+    draft = evidence.get("draft_title") or evidence.get("selected_title")
     title = str(draft or "").strip()
     if not title:
         raise MicroVisualUploadError(
@@ -456,10 +513,9 @@ def build_micro_visual_metadata(
     if not 6 <= len(title) <= 16:
         raise MicroVisualUploadError(
             BLOCKED_DRAFT_UPLOAD_ADAPTER,
-            "draft_title must be a 6-16 character original summary sentence",
+            "draft_title must be a 6-16 character source-backed title",
         )
-    # User-directed final rule: title and description carry the same approved
-    # summary sentence. No rewriting, hashtags, emoji, prefixes or summaries.
+    # Keep the selected title verbatim; do not rewrite or decorate.
     description = title
     metadata = {
         "schema_version": 1,
@@ -471,10 +527,7 @@ def build_micro_visual_metadata(
         "description": description,
         "source_article_id": str(evidence["article_id"]),
         "source_article_sha256": str(evidence["source_article_sha256"]),
-        "selected_sentence_sha256": str(evidence["selected_sentence_sha256"]),
-        "selected_title_sha256": str(
-            evidence.get("selected_title_sha256") or evidence["selected_sentence_sha256"]
-        ),
+        "selected_title_sha256": str(evidence["selected_title_sha256"]),
         "extended_link_required": False,
         "extended_link": None,
         "automatic_publication": False,
@@ -499,7 +552,7 @@ def upload_micro_visual_run(
     *,
     source_run_id: str | None = None,
     reuse_existing_page: bool = True,
-    restart_browser: bool = True,
+    restart_browser: bool = False,
 ) -> dict[str, Any]:
     """Save a validated Flow MP4 as a draft and read it back exactly once."""
     root = project_root.resolve()
@@ -550,31 +603,32 @@ def upload_micro_visual_run(
     lifecycle = None
     try:
         cu._write_json_atomic(metadata_path, metadata)
-        try:
-            uploader_override = load_flow_config(root).get("_uploader_config_override")
-        except Exception:  # noqa: BLE001 - fall back to the existing Channels profile config
-            uploader_override = None
+        flow_config = load_flow_config(root)
+        uploader_override = flow_config.get("_uploader_config_override")
+        if not isinstance(uploader_override, dict):
+            raise MicroVisualUploadError(
+                BLOCKED_DRAFT_UPLOAD_ADAPTER,
+                "existing uploader browser session is not configured; refusing a new Edge window",
+            )
         if restart_browser:
             lifecycle = restart_upload_browser(root, config, uploader_override)
 
-        # Preflight may have used an older uploader browser session. Reconfirm
-        # both account name and account_id after the lifecycle operation.
+        # Reconfirm identity in the same existing browser session. The normal
+        # BAT 3 path never restarts or replaces the user's authenticated Edge.
         post_restart_identity = verify_uploader_identity(
             root, config_override=uploader_override
         )
         if not post_restart_identity.get("verified"):
             raise MicroVisualUploadError(
                 BLOCKED_DRAFT_UPLOAD_ADAPTER,
-                "Channels account identity was not reconfirmed after browser restart: "
+                "Channels account identity was not reconfirmed in the existing uploader session: "
                 + str(post_restart_identity.get("reason") or "unknown reason"),
             )
 
         websocket_url = (lifecycle or {}).get("websocket")
         if not websocket_url:
-            _session, websocket_url = cu.ensure_edge_session(
-                root,
-                open_url=str(config["create_url"]),
-                config_override=uploader_override,
+            _session, websocket_url = _resolve_uploader_session(
+                root, config, uploader_override
             )
         playwright, browser, context = cu._connect_playwright(websocket_url)
     except Exception as exc:  # noqa: BLE001 - pre-save setup failures are durable and retryable
