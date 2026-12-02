@@ -1,8 +1,9 @@
-"""Acquire a fresh research article and produce BAT 3's visual-content brief.
+"""Consume Antigravity's fresh public-account capture and build BAT 3's content brief.
 
-Article discovery and source materialization are shared with the daily research
-pipeline. The planner contract itself is BAT 3-specific and contains no narration
-or reading-video fields.
+Article discovery is performed by Antigravity /browser on the official public
+account homepage, then handed off as a local immutable package. This module
+never reads the other computer's daily_runs tree. The Planner contract remains
+BAT 3-specific and contains no narration or reading-video fields.
 """
 from __future__ import annotations
 
@@ -124,11 +125,11 @@ Indexed article paragraphs:
 
 
 def _processed_article_ids(root: Path) -> set[str]:
-    """Only the second BAT's own rule applies at article level.
+    """Return article IDs already represented in this computer's local output history.
 
-    The micro-visual pipeline's de-duplication is title-level (see
-    ``micro_visual_dedup``); an earlier Flow submission for one title must
-    not exclude the whole article from the second BAT's discovery/selection.
+    This reads only local article-summary manifests, not WeChat_control daily_runs.
+    If the freshly captured latest Slot 1 article is already represented here,
+    the caller skips that exact article rather than silently selecting an older one.
     """
     return set(daily_pipelines._existing_article_ids(root / "outputs"))
 
