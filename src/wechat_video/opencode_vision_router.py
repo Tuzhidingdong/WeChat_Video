@@ -720,11 +720,3 @@ def run_vision_model(
         "All dynamically discovered free vision candidates failed. "
         + json.dumps(attempts, ensure_ascii=False)
     )
-
-
-def _command(executable: str, arguments: list[str]) -> list[str]:
-    path = Path(executable)
-    if os.name == "nt" and path.suffix.casefold() in {".cmd", ".bat"}:
-        command_line = subprocess.list2cmdline([str(path), *arguments])
-        return [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/s", "/c", command_line]
-    return [str(path), *arguments]
