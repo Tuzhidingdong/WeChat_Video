@@ -210,3 +210,86 @@ def test_rejects_missing_latest_capture_without_falling_back_to_daily_runs(tmp_p
 
     with pytest.raises(AntigravityArticleSourceError, match="has not been captured"):
         _load(tmp_path)
+
+
+def test_prepare_article_summary_uses_local_antigravity_capture_and_planner(tmp_path: Path) -> None:
+    from wechat_video.micro_visual_article_source import (
+        ARTICLE_SOURCE_READY,
+        prepare_article_summary,
+    )
+
+    _make_capture(tmp_path)
+    planner_calls: list[dict[str, object]] = []
+
+    def run_planner(_root, _config, *, prompt, attachments):
+        planner_calls.append({"prompt": prompt, "attachments": attachments})
+        return {
+            "schema_version": 1,
+            "core_thesis": "以原始实验结果为依据的科学结论",
+            "thesis_claim_ids": ["C1"],
+            "claims": [
+                {
+                    "claim_id": "C1",
+                    "statement": "研究团队比较了不同实验条件下的界面结构变化",
+                    "source_ref": {"paragraph_index": 1},
+                }
+            ],
+            "title_candidates": [
+                {"title_id": "T1", "title": "界面结构变化", "claim_ids": ["C1"]}
+            ],
+            "_planner_run_metadata": {"session_id": "planner-test"},
+        }
+
+    def generate(_root, *, article_dir, summary_path, output_root):
+        assert article_dir.name == CAPTURE_ID
+        assert summary_path.is_file()
+        run_dir = output_root / "summary-run"
+        run_dir.mkdir(parents=True)
+        return run_dir
+
+    def atomic_json(path: Path, value: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+
+    def find_summaries(_root, *, input_root):
+        return [{
+            "article_id": "100000999_0",
+            "run_dir": str(input_root / "summary-run"),
+        }]
+
+    daily_config = {
+        "literature": {
+            "enabled": True,
+            "expected_public_account_biz_id": BIZ_ID,
+        },
+        "upload": {"account_name": "成核生长"},
+        "opencode": {"agent": "daily-content-planner"},
+    }
+    prepared = prepare_article_summary(
+        tmp_path,
+        {"article_antigravity_intake_dir": "runtime/antigravity_article_intake"},
+        deps={
+            "load_daily_config": lambda _root: daily_config,
+            "planner_preflight": lambda _config: None,
+            "run_planner": run_planner,
+            "validate_micro_visual_planner_output": lambda result, **_kwargs: result,
+            "adapt_micro_visual_content": lambda _result, **_kwargs: {
+                "schema_version": 2,
+                "article_id": "100000999_0",
+                "source_article_sha256": "validated-by-source-test",
+            },
+            "run_content_only_summary": generate,
+            "find_candidate_summaries": find_summaries,
+            "atomic_json": atomic_json,
+        },
+    )
+
+    assert prepared["state"] == ARTICLE_SOURCE_READY
+    assert prepared["selected_article"]["article_id"] == "100000999_0"
+    assert prepared["selected_article"]["acquisition_mode"] == "antigravity_browser_homepage"
+    assert prepared["discovery"]["capture_id"] == CAPTURE_ID
+    assert len(planner_calls) == 1
+    assert "runtime/antigravity_article_intake" in str(
+        tmp_path / "runtime" / "antigravity_article_intake" / "latest.json"
+    )
+    assert all(path.is_file() for path in planner_calls[0]["attachments"])
