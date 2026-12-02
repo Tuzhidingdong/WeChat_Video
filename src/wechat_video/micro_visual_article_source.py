@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import channels_uploader as cu, daily_pipelines, upstream_article_source
+from . import channels_uploader as cu, daily_pipelines, antigravity_article_source
 from .article_source import load_article_package
 from .micro_visual_content_adapter import adapt_micro_visual_content
 from .micro_visual_content_summary import (
@@ -142,21 +142,22 @@ def prepare_article_summary(
     bound_source: dict[str, Any] | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
-    """Discover one new evidence-backed article and generate this run's summary.
+    """Build BAT 3's scientific brief from the latest Antigravity homepage capture.
 
-    When Phase 0 has bound a specific upstream run, only that run may be used;
-    the full historical daily_runs directory is never silently rescanned.
+    BAT 3 runs on a different computer from WeChat_control. It must not inspect
+    that computer's daily_runs tree or any old local source path. Antigravity
+    first browses the official public-account homepage and writes a validated
+    local article package; this function consumes only latest.json.
     """
     root = project_root.resolve()
     overrides = deps or {}
     load_daily_config = overrides.get("load_daily_config", daily_pipelines._load_config)
-    discover = overrides.get("discover", upstream_article_source.discover_upstream_literature_runs)
-    preflight = overrides.get("planner_preflight", daily_pipelines._planner_preflight)
-    materialize = overrides.get(
-        "materialize", upstream_article_source.materialize_upstream_article_package
+    load_source = overrides.get(
+        "load_antigravity_slot1_package",
+        antigravity_article_source.load_latest_slot1_package,
     )
+    preflight = overrides.get("planner_preflight", daily_pipelines._planner_preflight)
     run_planner = overrides.get("run_planner", daily_pipelines._run_content_planner)
-    # This path writes the evidence-only BAT 3 content brief; it never calls BAT 2.
     generate = overrides.get("run_content_only_summary", generate_content_only_summary)
     find_summaries = overrides.get("find_candidate_summaries", find_fresh_summary_candidates)
     load_package = overrides.get("load_package", load_article_package)
@@ -170,85 +171,74 @@ def prepare_article_summary(
     if not bool(lit.get("enabled", True)):
         raise MicroVisualArticleSourceError(SKIPPED_NO_NEW_ARTICLE, "literature pipeline is disabled")
 
-    upstream_root = _resolve_path(
-        root, str(config.get("article_upstream_daily_runs_dir") or lit.get("upstream_daily_runs_dir") or "")
-    )
-    evidence_root = _resolve_path(
+    intake_root = _resolve_path(
         root,
-        str(config.get("article_publication_evidence_root") or (root / "outputs")),
+        str(
+            config.get("article_antigravity_intake_dir")
+            or lit.get("antigravity_intake_dir")
+            or "runtime/antigravity_article_intake"
+        ),
     )
-    for label, path in (("upstream_daily_runs", upstream_root), ("publication_evidence", evidence_root)):
-        if not path.is_dir():
-            raise MicroVisualArticleSourceError(
-                BLOCKED_ARTICLE_SOURCE, f"{label} directory is missing: {path}"
-            )
+    max_age_hours = float(config.get("article_antigravity_max_capture_age_hours") or 24)
+    try:
+        captured = load_source(
+            root,
+            intake_dir=intake_root,
+            expected_account_name=str(daily_cfg["upload"]["account_name"]),
+            expected_biz_id=str(lit["expected_public_account_biz_id"]),
+            max_capture_age_hours=max_age_hours,
+            load_package=load_package,
+        )
+    except antigravity_article_source.AntigravityArticleSourceError as exc:
+        raise MicroVisualArticleSourceError(BLOCKED_ARTICLE_SOURCE, str(exc)) from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise MicroVisualArticleSourceError(
+            BLOCKED_ARTICLE_SOURCE, f"invalid Antigravity article-source configuration: {exc}"
+        ) from exc
 
-    window_start, window_end, window_dates = daily_pipelines._article_date_window(
-        daily_cfg, published_date
-    )
-    candidates, rejected = discover(
-        upstream_root,
-        publication_evidence_root=evidence_root,
-        account_key=str(lit["upstream_account_key"]),
-        account_name=str(daily_cfg["upload"]["account_name"]),
-        expected_biz_id=str(lit["expected_public_account_biz_id"]),
-        target_date=window_end,
-        timezone_name=str(daily_cfg["timezone"]),
-        target_dates=window_dates,
-    )
-    if bound_source is not None:
-        bound_root = Path(str(bound_source.get("source_root") or "")).resolve()
-        candidates = [
-            item for item in candidates
-            if Path(str(item.get("source_run_dir") or "")).resolve() == bound_root
-        ]
+    package_dir = Path(captured["package_dir"]).resolve()
+    package = captured["package"]
+    discovery = dict(captured["discovery"])
+    article = dict(package["article"])
+    article_id = str(article["article_id"])
+    source_sha = str(package["markdown_sha256"])
+    source_path = package_dir / "article.md"
+    capture_id = str(discovery["capture_id"])
+    local_date = str(article.get("published_at") or "")[:10]
+
+    # Do not fall back to an older homepage post when the latest Slot 1 article
+    # has already been processed. That would silently resurrect stale content.
     processed = _processed_article_ids(root)
-    eligible = [
-        item for item in candidates
-        if str(item.get("article_id") or "") not in processed
-    ]
-    info = {
-        "window_start": window_start.isoformat(),
-        "window_end": window_end.isoformat(),
-        "upstream_root": str(upstream_root),
-        "publication_evidence_root": str(evidence_root),
-        "found_article_count": len(candidates),
-        "eligible_article_count": len(eligible),
-        "rejected_count": len(rejected),
-        "candidates": [
-            {
-                "article_id": str(item.get("article_id") or ""),
-                "title": str(item.get("title") or ""),
-                "local_date": str(item.get("local_date") or ""),
-                "source_run_dir": str(item.get("source_run_dir") or ""),
-                "canonical_url": str(item.get("canonical_url") or ""),
-                "already_processed": str(item.get("article_id") or "") in processed,
-            }
-            for item in candidates
-        ],
-    }
-    if not eligible:
+    if article_id in processed:
         raise MicroVisualArticleSourceError(
             SKIPPED_NO_NEW_ARTICLE,
-            "no published evidence-backed article that is new to the micro-visual pipeline",
+            f"the latest Slot 1 article {article_id} has already been processed; no older article was substituted",
         )
+    if published_date and local_date != str(published_date):
+        raise MicroVisualArticleSourceError(
+            SKIPPED_NO_NEW_ARTICLE,
+            f"latest Slot 1 article date {local_date} does not match requested date {published_date}",
+        )
+    if bound_source is not None:
+        bound_article_id = str(bound_source.get("article_id") or "")
+        if bound_article_id and bound_article_id != article_id:
+            raise MicroVisualArticleSourceError(
+                BLOCKED_ARTICLE_SOURCE,
+                "the browser-captured article does not match the previously bound source identity",
+            )
 
-    selected = eligible[0]
-    source_root = Path(str(selected.get("source_run_dir") or "")).resolve()
-    slot1_path = source_root / "slot1.md"
     selected_source = {
-        "run_id": str(selected.get("source_run_id") or source_root.name),
-        "source_root": str(source_root),
-        "source_run_dir": str(source_root),
-        "slot1_path": str(slot1_path),
-        "slot1_sha256": cu._sha256(slot1_path) if slot1_path.is_file() else None,
+        "run_id": capture_id,
+        "source_root": str(package_dir),
+        "source_run_dir": str(package_dir),
+        "slot1_path": str(source_path),
+        "slot1_sha256": source_sha,
+        "acquisition_mode": "antigravity_browser_homepage",
+        "account_home_url": str(discovery.get("account_home_url") or ""),
+        "captured_at": str(discovery.get("captured_at") or ""),
     }
+
     preflight(daily_cfg)
-    package_root = _resolve_path(
-        root, str(lit.get("materialized_package_root") or "runtime/upstream_article_packages")
-    )
-    package_dir = materialize(selected, package_root)
-    package = load_package(package_dir)
     paragraphs = build_index(package["markdown"])
     attachments = [
         package_dir / "article.json",
@@ -274,8 +264,8 @@ def prepare_article_summary(
     try:
         validated = validate(
             planner_result,
-            article_id=str(package["article"]["article_id"]),
-            article_sha256=str(package["markdown_sha256"]),
+            article_id=article_id,
+            article_sha256=source_sha,
             paragraph_count=len(paragraphs),
         )
         summary = adapt(validated, package=package, paragraphs=paragraphs)
@@ -283,7 +273,7 @@ def prepare_article_summary(
         raise MicroVisualArticleSourceError(
             BLOCKED_ARTICLE_SOURCE, f"planner output rejected: {exc}"
         ) from exc
-    article_id = str(package["article"]["article_id"])
+
     suffix = str(config.get("job_id_suffix") or "").strip()
     job_id = f"{datetime.now().strftime('%Y%m%d')}_{article_id}_micro_visual"
     if suffix:
@@ -300,8 +290,6 @@ def prepare_article_summary(
     attempt = len(list(outputs_root.glob("mv[0-9]*"))) + 1 if outputs_root.is_dir() else 1
     summary_root = outputs_root / f"mv{attempt}"
     existing = find_summaries(root, input_root=summary_root) if summary_root.is_dir() else []
-    # Only a content-only summary from THIS run may be reused; a BAT 2 reading
-    # video summary is never accepted as the micro-visual content source.
     reusable = [
         item for item in existing
         if str(item.get("article_id") or "") == article_id
@@ -310,8 +298,10 @@ def prepare_article_summary(
     if len(reusable) == 1:
         summary_run_dir = Path(reusable[0]["run_dir"])
         manifest = json.loads((summary_run_dir / "article_summary_manifest.json").read_text(encoding="utf-8"))
-        if (str(manifest.get("summary_type") or "") != SUMMARY_TYPE
-                or (run_id is not None and str(manifest.get("run_id") or "") != str(run_id))):
+        if (
+            str(manifest.get("summary_type") or "") != SUMMARY_TYPE
+            or (run_id is not None and str(manifest.get("run_id") or "") != str(run_id))
+        ):
             raise MicroVisualArticleSourceError(
                 BLOCKED_ARTICLE_SOURCE, "existing summary is not a content-only summary of this run"
             )
@@ -319,7 +309,6 @@ def prepare_article_summary(
     else:
         # A partial directory from a previous failed attempt is never deleted or
         # overwritten; this attempt gets its own isolated summary output root.
-        # The content-only generator stores evidence and title candidates only.
         generate_kwargs = {
             "article_dir": package_dir,
             "summary_path": summary_path,
@@ -336,6 +325,7 @@ def prepare_article_summary(
         except MicroVisualContentSummaryError as exc:
             raise MicroVisualArticleSourceError(BLOCKED_ARTICLE_SOURCE, str(exc)) from exc
         summary_reused = False
+
     candidates_from_run = find_summaries(root, input_root=summary_root)
     if len(candidates_from_run) != 1:
         raise MicroVisualArticleSourceError(
@@ -354,12 +344,12 @@ def prepare_article_summary(
         "selected_article": {
             **selected_source,
             "article_id": article_id,
-            "title": str(selected.get("title") or ""),
-            "local_date": str(selected.get("local_date") or ""),
-            "published_at": str(selected.get("published_at") or ""),
-            "source_run_dir": str(selected.get("source_run_dir") or ""),
-            "canonical_url": str(selected.get("canonical_url") or ""),
-            "source_article_sha256": str(package["markdown_sha256"]),
+            "appmsgid": str(article.get("appmsgid") or ""),
+            "title": str(article.get("title") or ""),
+            "local_date": local_date,
+            "published_at": str(article.get("published_at") or ""),
+            "canonical_url": str(article.get("canonical_url") or ""),
+            "source_article_sha256": source_sha,
         },
         "planner_summary_path": str(summary_path),
         "planner_run_report_path": str(planner_dir / "planner_run_report.json"),
@@ -368,6 +358,7 @@ def prepare_article_summary(
         "summary_input_root": str(summary_root),
         "summary_reused": summary_reused,
         "summary_type": SUMMARY_TYPE if generate is generate_content_only_summary else None,
-        "upstream_source": bound_source,
-        "discovery": info,
+        "upstream_source": None,
+        "source_acquisition": discovery,
+        "discovery": discovery,
     }
