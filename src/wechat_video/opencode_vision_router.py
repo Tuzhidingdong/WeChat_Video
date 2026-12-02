@@ -563,7 +563,7 @@ def _kill_process_tree(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         return
     if os.name == "nt":
-        subprocess.run(
+        result = subprocess.run(
             ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -572,9 +572,19 @@ def _kill_process_tree(process: subprocess.Popen[str]) -> None:
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        if result.returncode != 0 and process.poll() is None:
+            raise VisionRoutingError(
+                "Timed-out OpenCode vision process tree could not be confirmed stopped; "
+                "fallback dispatch is blocked."
+            )
     else:
         process.kill()
-
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired as exc:
+        raise VisionRoutingError(
+            "Timed-out OpenCode vision process did not stop; fallback dispatch is blocked."
+        ) from exc
 
 def _run_model(
     executable: str,
@@ -618,11 +628,17 @@ def _run_model(
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_process_tree(process)
-        stdout, stderr = process.communicate(timeout=5)
+        try:
+            stdout, stderr = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired as exc:
+            raise VisionRoutingError(
+                "Timed-out OpenCode process output could not be collected after stop confirmation."
+            ) from exc
     combined = f"{stderr or ''}\n{stdout or ''}"
     assistant_text, errors = _parse_cli_events(stdout or "")
     if errors:
-        combined += "\n" + "\n".join(errors)
+        combined += "\nOpenCode emitted an error event: " + " | ".join(errors)
+        assistant_text = ""
     return assistant_text, process.returncode, timed_out, combined
 
 
@@ -702,6 +718,9 @@ def run_vision_model(
                     "attempts": attempts,
                     "automatic_browser_action": False,
                 }
+        except VisionRoutingError:
+            # Do not dispatch another model if the previous process may still run.
+            raise
         except Exception as exc:
             elapsed = round(time.monotonic() - started, 2)
             error_class = "NETWORK_ERROR" if isinstance(exc, OSError) else "MODEL_ERROR"
