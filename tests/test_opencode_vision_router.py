@@ -191,7 +191,7 @@ def test_cli_invocation_passes_file_and_provider_qualified_model(monkeypatch, tm
             captured["stdin"] = kwargs["stdin"]
 
         def communicate(self, timeout=None):
-            return ('{"type":"text","part":{"text":"vision output"}}\\n', "")
+            return ('{"type":"text","part":{"text":"vision output"}}\n', "")
 
         def poll(self):
             return self.returncode
