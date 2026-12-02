@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "paid_fallback_enabled": false,
+  "unknown_price_policy": "exclude",
+  "roles": {
+    "flow_ui_vision": {
+      "allowed_model_ids": [],
+      "min_context_tokens": 0,
+      "min_output_tokens": 0
+    }
+  }
+}
