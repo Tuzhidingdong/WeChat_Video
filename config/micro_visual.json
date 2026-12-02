@@ -28,11 +28,11 @@
     "download_button": ""
   },
   "minimize_window": false,
-  "article_upstream_daily_runs_dir": "E:\\Agent\\WeChat\\data\\daily_runs",
-  "article_publication_evidence_root": "E:\\Agent\\WeChat\\Video\\outputs",
   "article_summary_input_root": "",
   "uploader_edge_profile_dir": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\opencode\\pr11-bat3-run-20261130\\runtime\\edge-profile",
   "uploader_session_file": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\opencode\\pr11-bat3-run-20261130\\runtime\\edge_session.json",
   "reuse_existing_only": true,
-  "uploader_reuse_existing_only": true
+  "uploader_reuse_existing_only": true,
+  "article_antigravity_intake_dir": "runtime/antigravity_article_intake",
+  "article_antigravity_max_capture_age_hours": 24
 }
