@@ -137,7 +137,7 @@ These are diagnostic commands only; normal sample production uses the BAT launch
 
 For the short, silent micro-visual workflow, use the workspace Skill:
 
-`/.agents/skills/wechat-latest-article-flow-draft/SKILL.md`
+`.agents/skills/wechat-latest-article-flow-draft/SKILL.md`
 
 Invoke it in Antigravity with `/wechat-latest-article-flow-draft`. It reads the newest published article on 「成核生长」 regardless of article category, creates one Chinese draft title and one English Flow prompt, generates one 15-second 9:16 720p video, downloads it, and saves it as an unpublished Channels draft.
 
