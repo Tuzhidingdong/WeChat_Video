@@ -1,141 +1,122 @@
-# Antigravity /browser Flow UI Diagnostics
+# Antigravity /browser: visually inspect existing Flow cards
 
-## Purpose
+## Goal
 
-Use Antigravity's own `/browser` browser subagent to inspect the live Flow
-result grid with its built-in visual/multimodal browser perception. Do not add a
-separate vision-model router, model catalogue, image transport adapter, or
-hard-coded model ID to this project.
+Use Antigravity's own /browser subagent and natural-language instructions to
+inspect the existing Google Flow result grid. Let Antigravity find the cards
+and their hover controls using its built-in visual/multimodal understanding.
 
-This playbook is deliberately an operator/subagent workflow, not a Python API:
-`/browser` is invoked from the active Antigravity conversation and its
-specialized browser subagent owns the browser session.
+Do not add locator code or another vision model. Do not use CSS selectors,
+XPath, Playwright locators, DOM queries, accessibility-tree queries,
+elementFromPoint, custom JavaScript, or fixed coordinates to find a card or
+button. This is a prompt-led browser task, not a Python API.
 
-## Important: identify the actual browser backend first
+## Browser session
 
-Antigravity documents two distinct `/browser` backends:
+Use the already available Antigravity /browser session. First identify
+whether it is Antigravity App's built-in browser or the IDE/CLI Chrome backend.
+Do not assume that it shares the old computer's Edge login:
 
-- **Antigravity App, personal Google account, v2.30+**: the browser subagent
-  runs inside the App's built-in side-panel browser. Its cookie profile is
-  persistent per Antigravity account and is isolated from the user's normal
-  Chrome/Edge profile. It supports pausing for a user sign-in handoff and
-  resuming afterwards.
-- **Antigravity IDE v2.6+, Antigravity CLI, or supported business/enterprise
-  App mode**: `/browser` attaches through Chrome DevTools MCP to an already
-  running local **Google Chrome v144+** with remote debugging enabled. It uses
-  that Chrome profile. It does not attach to the old Microsoft Edge profile.
+- Antigravity App's built-in browser profile is separate from normal Chrome and
+  Edge profiles.
+- Antigravity IDE/CLI attaches to a local Chrome session; it does not attach to
+  the old Microsoft Edge profile.
 
-Before inspecting Flow, determine which backend is active from Antigravity's
-Browser settings/status. Never assume that a logged-in Edge session is visible
-to the built-in browser or Chrome backend.
+If the current browser is not signed in to the intended Google Flow account,
+stop and use the normal sign-in handoff. Do not copy cookies, tokens, local
+storage, or browser profile files. Do not restart the old Edge or change
+accounts silently.
 
-If Flow is not already signed in within the active `/browser` backend:
+## Prompt
 
-1. Stop before inspecting the project grid.
-2. Let Antigravity pause and hand control to the user for the normal sign-in
-   process (built-in App mode), or ask the user to establish the normal signed-in
-   Chrome session (Chrome DevTools mode).
-3. Resume only after the user confirms the intended Flow account and project
-   are visible.
-4. Never copy cookies, tokens, local storage, browser profiles, or authentication
-   files between browsers. Never silently switch accounts or reopen/restart
-   the previous Edge uploader/Flow processes.
+Run this directly in the active Antigravity conversation:
 
-## Read-only inspection target
+\`\`\`text
+/browser Please visually inspect the existing Google Flow project whose
+project ID is d8d339ad-f84f-4098-8383-d942e6a15b3c. Find the project through
+the visible Flow interface in the currently signed-in browser session. Confirm
+that the project ID shown by the interface matches exactly before inspecting
+its existing results.
 
-- Existing Flow project ID:
-  `d8d339ad-f84f-4098-8383-d942e6a15b3c`
-- Existing Flow project/session only. Find it in the active signed-in browser
-  session; do not guess or construct a project URL.
-- Expected grid: nine existing result cards.
-- Goal: discover what each card looks like and which visible hover controls
-  actually exist, especially the control previously assumed to be named
-  `Reuse prompt`.
+This is observation only. Do not create a project and do not generate,
+extend, resume, reuse, download, upload, save, publish, schedule, share, delete,
+or overwrite anything.
 
-## Invocation
+Use your own visual and multimodal understanding to find the result grid.
+There should be nine existing result cards. First capture one screenshot of
+the complete grid. Then visually find each card, hover it, and capture a
+separate screenshot showing that card and the controls that appear on hover.
+You must find the cards yourself from what you see; do not rely on supplied
+CSS selectors, XPath, Playwright locators, DOM queries, accessibility-tree
+queries, JavaScript, or fixed screen coordinates.
 
-Run this in the active Antigravity conversation, not in a shell and not through
-a Python model API:
+For each of the nine cards, report:
+- its visual order in the current grid (top to bottom, left to right);
+- the approximate card boundary in that card's screenshot;
+- each control that visibly appears after hovering;
+- the control's visible text or a plain description of its icon;
+- any tooltip text that becomes visibly apparent without clicking;
+- the approximate control position relative to that screenshot;
+- whether the observation is clear or uncertain.
 
-```text
-/browser Inspect the already-open, signed-in Google Flow project with ID
-d8d339ad-f84f-4098-8383-d942e6a15b3c. First confirm the visible project ID and
-that account `成核生长` is already signed in. Do not create, generate, extend,
-resume, download, upload, save, publish, schedule, share, or delete anything.
+Pay special attention to the action previously assumed to be called
+"Reuse prompt". Determine visually whether that action actually appears,
+whether it only appears on hover, what visible label or icon it uses, and
+which card it belongs to. Do not assume that a control is present just because
+it was expected by old code. Do not click a menu to reveal more options. If a
+control is hidden behind a menu or cannot be identified without clicking,
+report it as unknown.
 
-Capture the initial result grid. There should be nine existing result cards.
-For each card, hover it and inspect the controls that actually appear. Capture
-a separate screenshot of the card and its hover state. Use your browser
-subagent's native visual/multimodal perception to identify card boundaries,
-icons, buttons, tooltips, and visible labels. Report each card's index, visible
-control name/label, approximate screenshot-pixel bounding box, confidence, and
-unknown where unclear.
+Do not identify a video by guessing from its thumbnail or repeated prompt
+text. Do not guess a label, tooltip, position, or relationship. It is better
+to say unknown than to invent an observation.
 
-Do not infer a video's identity from its thumbnail or from repeated prompt
-text. Do not click a More options menu or any control that may change content.
-Hover and inspect only. For each control, also report the browser's native
-element/accessible information when available (role, accessible name, title,
-visible text, element type, and owning card). Distinguish what you saw visually
-from what the page's accessible/element inspection confirms.
+Save the initial grid screenshot and the nine hover screenshots as browser
+artifacts. Produce a short report that links each screenshot artifact to the
+corresponding card and its visible controls. Use approximate positions only
+for explaining these screenshots; do not turn them into reusable coordinates
+or locator rules.
 
-Pay special attention to whether Reuse prompt is actually present, whether it
-appears only on hover, whether it has an icon or a different accessible label,
-whether a tooltip appears, and which card owns the control. If a control is
-ambiguous, report unknown rather than guessing.
+Stop after observation. Do not run project code, BAT files, or
+continue_micro_visual_run. Do not perform any production action.
+\`\`\`
 
-Save screenshots as Antigravity browser artifacts and produce a concise
-structured report. Stop after observation. Do not invoke the project's
-continue_micro_visual_run function or any production automation.
-```
+## Evidence to return
 
-## Evidence to collect
+Capture the initial grid and all nine hover states, or identify the exact card
+or browser limitation that prevented a capture. For every screenshot, include
+the visual card order, visible controls, visible tooltip text if any, rough
+screenshot-relative positions, confidence, and unknowns.
 
-For every tile, record:
-
-- Stable tile index in the current visual grid (top-to-bottom, left-to-right).
-- Card rectangle in screenshot pixels.
-- Each hover-visible control: icon appearance, visible label, tooltip, role,
-  accessible name, title, element type, approximate rectangle, and owner card.
-- Whether a native element/accessible snapshot confirms the visual observation.
-- Confidence and any ambiguity, with `unknown` allowed.
-- Screenshot artifact reference for the default grid and each hovered card.
-
-Do not invent coordinates, labels, accessible names, or DOM relationships.
-Coordinates are relative to the exact screenshot and must not be reused after
-a viewport/scroll/layout change. If the active browser backend does not expose
-an element inspection capability, say so and report the visual observation
-separately rather than pretending a DOM check passed.
+The evidence is visual only. Do not claim that a DOM locator, accessibility
+name, element ownership, or page structure was inspected. Do not invent such
+evidence.
 
 ## Safety boundary
 
-This task is read-only observation. Allowed: navigate to the already-existing
-project if necessary, scroll, hover, inspect page snapshots/accessibility
-information, and capture screenshots.
+Allowed: open the existing project through the visible UI, scroll, hover, and
+capture screenshots.
 
 Forbidden: Generate, Extend, Resume, Reuse, Download, Upload, Save, Publish,
 Schedule, Share, Delete, overwrite drafts, alter project settings, or change
-the user's account/session. Do not call `continue_micro_visual_run`.
+the user's account/session. Do not call continue_micro_visual_run.
 
-Do not include account names/IDs, browser address-bar contents, credentials,
-cookies, tokens, full prompts, article text, or other private content in
-screenshots committed to GitHub. Keep screenshots cropped to the card/control
-area. Do not copy browser profile data or authentication material.
+Do not commit account identifiers, address-bar contents, credentials, cookies,
+tokens, full prompts, article text, or browser profile data. Screenshots
+committed as diagnostics must be cropped to the relevant card/control area and
+must not reveal private content.
 
-## Completion criteria
+## Completion
 
-Return only when:
+Report one of:
 
-1. The active `/browser` backend and sign-in state are identified.
-2. The existing project ID is confirmed.
-3. The default grid and all nine card hover states are captured, or the exact
-   blocking card/backend condition is reported.
-4. Each visible control has a visual observation and, where supported, native
-   accessibility/element evidence.
-5. The real reason the previous `Reuse prompt` locator found no accessible
-   prompt control is explained by current evidence, or remains explicitly
-   unresolved.
-6. All forbidden action counts are zero.
+- VISUAL_DIAGNOSIS_COMPLETE: all nine cards and their visible hover states
+  were captured, with the old "Reuse prompt" assumption confirmed or corrected
+  by what was actually visible.
+- VISUAL_DIAGNOSIS_PARTIAL: exact cards/states captured and exact missing
+  evidence identified.
+- BLOCKED_BROWSER_SESSION: browser backend, sign-in, project, or session
+  access prevented safe observation.
 
-No source code changes are part of this diagnostics step. If a later code change
-is needed, base it only on the observed labels/element ownership and keep it
-separate and minimal.
+All production action counts must remain zero. Stop after delivering the
+read-only evidence.
