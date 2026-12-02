@@ -24,10 +24,12 @@ PREVIOUS_URL = (
     "https://mp.weixin.qq.com/s?"
     + urlencode({"__biz": BIZ_ID, "mid": "100000998", "idx": "1", "sn": "previous"})
 )
-SELECTED_URL = (
-    "https://mp.weixin.qq.com/s?"
-    + urlencode({"__biz": BIZ_ID, "mid": "100000999", "idx": "1", "sn": "selected"})
-)
+
+
+def _selected_url(biz_id: str = BIZ_ID) -> str:
+    return "https://mp.weixin.qq.com/s?" + urlencode({
+        "__biz": biz_id, "mid": "100000999", "idx": "1", "sn": "selected"
+    })
 ARTICLE_TITLE = "研究论文揭示界面组装的新机制"
 
 
@@ -67,7 +69,7 @@ def _make_capture(
         {
             "title": ARTICLE_TITLE,
             "published_at": "2026-11-30T09:30:00+08:00",
-            "canonical_url": SELECTED_URL.replace(BIZ_ID, selected_biz_id),
+            "canonical_url": _selected_url(selected_biz_id),
             "classification": "slot1_literature_translation",
             "classification_reason": "正文包含原始研究论文的实验方法、结果和讨论。",
         },
@@ -110,7 +112,7 @@ def _make_capture(
         "article_id": "100000999_0",
         "title": ARTICLE_TITLE,
         "published_at": "2026-11-30T09:30:00+08:00",
-        "canonical_url": SELECTED_URL,
+        "canonical_url": _selected_url(),
         "canonical_url_verified": True,
         "url_provenance": {
             "endpoint": HOME_URL,
