@@ -87,10 +87,17 @@ ready.
 
 ## Local hand-off format
 
-The browser subagent is isolated from the project workspace in some Antigravity
-surfaces. After it returns, the main Antigravity agent must write the files
-below in the local WeChat_Video project. Use the actual workspace path, not a
-path on the old WeChat_control computer.
+The /browser subagent is responsible for browser observation and the article
+capture. Do not assume it can write directly into the project workspace: some
+Antigravity browser surfaces run in an isolated context. After the subagent
+returns, the main Antigravity agent must transfer the captured article body and
+downloaded original images into the local WeChat_Video workspace using the
+supported hand-off/download path, then write the package files below. Use the
+actual current workspace path, not a path on the old WeChat_control computer.
+Never copy browser cookies, tokens, profile data or other authentication
+material as part of this transfer. Do not use scripts or locators to rediscover
+the page; the browser task above is performed by the /browser subagent through
+natural-language instructions and its own visual understanding.
 
 \`\`\`text
 runtime/antigravity_article_intake/
@@ -144,7 +151,7 @@ observation. Do not invent missing values.
     "account_homepage_identity_verified": true,
     "homepage_order_newest_first": true,
     "latest_slot1_verified": true,
-    "selected_position": 1,
+    "selected_position": 2,
     "inspected_recent_posts": [
       {
         "title": "<post title>",
