@@ -6,7 +6,6 @@ article package plus latest.json into this project's local intake directory.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -123,6 +122,8 @@ def _validate_package(
         raise AntigravityArticleSourceError("Antigravity did not verify the expected public-account biz ID.")
     homepage_url = str(source.get("account_home_url") or "").strip()
     _account_biz(homepage_url, expected_biz_id=expected_biz_id, label="account_home_url")
+    if urlparse(homepage_url).path != "/mp/profile_ext":
+        raise AntigravityArticleSourceError("account_home_url is not the official public-account profile page.")
     if source.get("account_homepage_identity_verified") is not True:
         raise AntigravityArticleSourceError("Public-account homepage identity was not verified.")
     if source.get("homepage_order_newest_first") is not True:
@@ -196,6 +197,8 @@ def _validate_package(
         )
         if previous_time is not None and post_time > previous_time:
             raise AntigravityArticleSourceError("Inspected homepage posts are not in newest-first date order.")
+        if post_time > captured_at + timedelta(minutes=5):
+            raise AntigravityArticleSourceError(f"Post {position} publication time is later than the capture time.")
         previous_time = post_time
         rationale = str(post.get("classification_reason") or "").strip()
         if not rationale:
@@ -239,13 +242,16 @@ def _validate_package(
     body_capture = source.get("body_capture")
     if not isinstance(body_capture, dict) or body_capture.get("complete") is not True:
         raise AntigravityArticleSourceError("Antigravity did not confirm a complete article-body capture.")
-    for field in ("head_excerpt", "tail_excerpt"):
-        excerpt = str(body_capture.get(field) or "").strip()
-        if len(excerpt) < 20 or _normalized(excerpt) not in _normalized(markdown):
-            raise AntigravityArticleSourceError(f"body_capture.{field} is missing from article.md.")
+    head_excerpt = str(body_capture.get("head_excerpt") or "").strip()
+    tail_excerpt = str(body_capture.get("tail_excerpt") or "").strip()
+    normalized_markdown = _normalized(markdown)
+    if len(head_excerpt) < 20 or not normalized_markdown.startswith(_normalized(head_excerpt)):
+        raise AntigravityArticleSourceError("body_capture.head_excerpt does not match the start of article.md.")
+    if len(tail_excerpt) < 20 or not normalized_markdown.endswith(_normalized(tail_excerpt)):
+        raise AntigravityArticleSourceError("body_capture.tail_excerpt does not match the end of article.md.")
     character_count = body_capture.get("character_count")
-    if type(character_count) is not int or character_count < 300:
-        raise AntigravityArticleSourceError("body_capture.character_count is too small for a full article.")
+    if type(character_count) is not int or character_count != len(markdown) or character_count < 300:
+        raise AntigravityArticleSourceError("body_capture.character_count does not match the complete article.md.")
 
     image_capture = source.get("image_capture")
     if not isinstance(image_capture, dict):
