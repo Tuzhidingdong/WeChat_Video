@@ -30,6 +30,8 @@ def _selected_url(biz_id: str = BIZ_ID) -> str:
     return "https://mp.weixin.qq.com/s?" + urlencode({
         "__biz": biz_id, "mid": "100000999", "idx": "1", "sn": "selected"
     })
+
+
 ARTICLE_TITLE = "研究论文揭示界面组装的新机制"
 
 
