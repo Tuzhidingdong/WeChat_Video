@@ -139,7 +139,7 @@ def _validate_package(
     )
     observed_mid = str((article_query.get("mid") or [""])[0])
     if (
-        not re.fullmatch(r"\\d+", appmsgid)
+        not re.fullmatch(r"\d+", appmsgid)
         or len(article_query.get("mid") or []) != 1
         or observed_mid != appmsgid
         or article_id != f"{appmsgid}_0"
@@ -187,7 +187,7 @@ def _validate_package(
             label=f"inspected_recent_posts[{position - 1}].canonical_url",
         )
         post_mid_values = post_query.get("mid") or []
-        if not post_title or len(post_mid_values) != 1 or not re.fullmatch(r"\\d+", post_mid_values[0]):
+        if not post_title or len(post_mid_values) != 1 or not re.fullmatch(r"\d+", post_mid_values[0]):
             raise AntigravityArticleSourceError(f"Post {position} has incomplete public identity.")
         post_time = _parse_timestamp(
             post.get("published_at"),
