@@ -54,11 +54,17 @@ def _normalized(value: str) -> str:
 
 def _account_biz(url: str, *, expected_biz_id: str, label: str) -> dict[str, list[str]]:
     parsed = urlparse(str(url or "").strip())
-    if parsed.scheme != "https" or parsed.hostname != "mp.weixin.qq.com":
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "mp.weixin.qq.com"
+        or parsed.username
+        or parsed.password
+    ):
         raise AntigravityArticleSourceError(f"{label} must be an observed HTTPS mp.weixin.qq.com URL.")
     query = parse_qs(parsed.query, keep_blank_values=True)
-    if (query.get("__biz") or [""])[0] != expected_biz_id:
-        raise AntigravityArticleSourceError(f"{label} does not belong to the configured public account.")
+    biz_values = query.get("__biz") or []
+    if len(biz_values) != 1 or biz_values[0] != expected_biz_id:
+        raise AntigravityArticleSourceError(f"{label} does not unambiguously belong to the configured public account.")
     forbidden = {"token", "access_token", "auth", "code", "pass_ticket"}
     if any(key.casefold() in forbidden for key in query):
         raise AntigravityArticleSourceError(f"{label} contains an authentication-related query parameter.")
@@ -132,7 +138,12 @@ def _validate_package(
         canonical_url, expected_biz_id=expected_biz_id, label="canonical_url"
     )
     observed_mid = str((article_query.get("mid") or [""])[0])
-    if not appmsgid or observed_mid != appmsgid or article_id != f"{appmsgid}_0":
+    if (
+        not re.fullmatch(r"\\d+", appmsgid)
+        or len(article_query.get("mid") or []) != 1
+        or observed_mid != appmsgid
+        or article_id != f"{appmsgid}_0"
+    ):
         raise AntigravityArticleSourceError(
             "article_id/appmsgid does not match the observed public article URL mid."
         )
@@ -155,7 +166,7 @@ def _validate_package(
     if not isinstance(inspected, list) or not inspected:
         raise AntigravityArticleSourceError("No recent homepage posts were recorded for latest-Slot-1 verification.")
     selected_position = source.get("selected_position")
-    if not isinstance(selected_position, int) or selected_position < 1 or selected_position > len(inspected):
+    if type(selected_position) is not int or selected_position < 1 or selected_position > len(inspected):
         raise AntigravityArticleSourceError("source_provenance.selected_position is invalid.")
 
     first_slot1_position = None
@@ -175,7 +186,8 @@ def _validate_package(
             post_url, expected_biz_id=expected_biz_id,
             label=f"inspected_recent_posts[{position - 1}].canonical_url",
         )
-        if not post_title or not str((post_query.get("mid") or [""])[0]):
+        post_mid_values = post_query.get("mid") or []
+        if not post_title or len(post_mid_values) != 1 or not re.fullmatch(r"\\d+", post_mid_values[0]):
             raise AntigravityArticleSourceError(f"Post {position} has incomplete public identity.")
         post_time = _parse_timestamp(
             post.get("published_at"),
@@ -231,7 +243,8 @@ def _validate_package(
         excerpt = str(body_capture.get(field) or "").strip()
         if len(excerpt) < 20 or _normalized(excerpt) not in _normalized(markdown):
             raise AntigravityArticleSourceError(f"body_capture.{field} is missing from article.md.")
-    if int(body_capture.get("character_count") or 0) < 300:
+    character_count = body_capture.get("character_count")
+    if type(character_count) is not int or character_count < 300:
         raise AntigravityArticleSourceError("body_capture.character_count is too small for a full article.")
 
     image_capture = source.get("image_capture")
@@ -241,8 +254,8 @@ def _validate_package(
     captured_images = image_capture.get("captured_inline_image_count")
     image_records = package.get("images") or {}
     if (
-        not isinstance(expected_images, int) or expected_images < 0
-        or not isinstance(captured_images, int)
+        type(expected_images) is not int or expected_images < 0
+        or type(captured_images) is not int
         or expected_images != captured_images
         or captured_images != len(image_records)
     ):
@@ -284,8 +297,12 @@ def load_latest_slot1_package(
     load_package=load_article_package,
 ) -> dict[str, Any]:
     """Load only the exact latest.json hand-off; never scan another computer's daily_runs."""
-    if float(max_capture_age_hours) <= 0:
-        raise AntigravityArticleSourceError("max_capture_age_hours must be positive.")
+    try:
+        capture_age_limit = float(max_capture_age_hours)
+    except (TypeError, ValueError) as exc:
+        raise AntigravityArticleSourceError("max_capture_age_hours must be a positive number.") from exc
+    if not 0 < capture_age_limit < float("inf"):
+        raise AntigravityArticleSourceError("max_capture_age_hours must be finite and positive.")
     root = project_root.resolve()
     intake_root = Path(intake_dir).expanduser()
     if not intake_root.is_absolute():
@@ -326,6 +343,6 @@ def load_latest_slot1_package(
         capture_id=capture_id,
         captured_at=captured_at,
         now=checked_at,
-        max_capture_age_hours=float(max_capture_age_hours),
+        max_capture_age_hours=capture_age_limit,
     )
     return {"package_dir": package_dir, "package": package, "discovery": info}
