@@ -59,6 +59,9 @@ def _account_biz(url: str, *, expected_biz_id: str, label: str) -> dict[str, lis
     query = parse_qs(parsed.query, keep_blank_values=True)
     if (query.get("__biz") or [""])[0] != expected_biz_id:
         raise AntigravityArticleSourceError(f"{label} does not belong to the configured public account.")
+    forbidden = {"token", "access_token", "auth", "code", "pass_ticket"}
+    if any(key.casefold() in forbidden for key in query):
+        raise AntigravityArticleSourceError(f"{label} contains an authentication-related query parameter.")
     return query
 
 
@@ -281,6 +284,8 @@ def load_latest_slot1_package(
     load_package=load_article_package,
 ) -> dict[str, Any]:
     """Load only the exact latest.json hand-off; never scan another computer's daily_runs."""
+    if float(max_capture_age_hours) <= 0:
+        raise AntigravityArticleSourceError("max_capture_age_hours must be positive.")
     root = project_root.resolve()
     intake_root = Path(intake_dir).expanduser()
     if not intake_root.is_absolute():
