@@ -60,7 +60,7 @@ a Python model API:
 ```text
 /browser Inspect the already-open, signed-in Google Flow project with ID
 d8d339ad-f84f-4098-8383-d942e6a15b3c. First confirm the visible project ID and
-that the intended account is already signed in. Do not create, generate, extend,
+that account `成核生长` is already signed in. Do not create, generate, extend,
 resume, download, upload, save, publish, schedule, share, or delete anything.
 
 Capture the initial result grid. There should be nine existing result cards.
